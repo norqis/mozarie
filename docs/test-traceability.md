@@ -113,6 +113,8 @@ WS-039.1 の一覧絞り込みメニューは `test_workspace_contract_browser.c
 
 `test_editor_direct_observations_e2e.cjs` の ED-093〜096・ED-114 は製品の下書き保存処理を通し、Undo・Redoと画像往復後の画素・候補状態・画像解放を確認する。ED-106 の描画中コピー数の確認も維持する。`test_editor_canvas_geometry_runtime.cjs` は製品のcatalog世代判定を読み込んで画像選択の成功・失敗を確認する。
 
+SV-092.1、SV-093.1、SV-093.2 は `gallery/test_gallery_save_filters_e2e.cjs` で単一・一括の上書き保存後に一覧削除の応答を保留し、削除予定の画像の更新版サムネイルを要求しないことを確認する。削除失敗時は保存済みの画像を一覧に残し、最新のサムネイルと削除失敗の案内を表示する。
+
 SV-072.1、DI-071.1、DI-072.1 の画像所有は `test_resources.cjs` と `resources/test_browser_resource_lifecycle.cjs` で確認する。画像未選択・ホバーなしでは全画像Bitmapと候補Bitmapを解放し、ホバー中だけ対象の1枚を保持する。選択解除、保存後の一覧更新、失効の各経路で旧Bitmapを閉じ、再選択後の描画も実Chromiumで確認する。
 
 ## 自動化と対象外の境界

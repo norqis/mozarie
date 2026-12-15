@@ -398,6 +398,7 @@
       "observation": "保存が確定した画像だけを一覧から外す。",
       "status": "automated",
       "testIds": [
+        "node:tests/gallery/test_gallery_save_filters_e2e.cjs::single overwrite defers thumbnails until catalog removal succeeds",
         "node:tests/test_browser_save_runtime.cjs::browser save runtime contracts > remove after save removes committed images only",
         "node:tests/test_bulk_views_save_preferences_e2e.cjs::bulk displays and save preferences in Chromium"
       ]
@@ -432,6 +433,7 @@
       "observation": "完了済みだけを一回の一覧削除で外す。",
       "status": "automated",
       "testIds": [
+        "node:tests/gallery/test_gallery_save_filters_e2e.cjs::bulk overwrite defers thumbnails until catalog removal succeeds",
         "node:tests/test_browser_save_runtime.cjs::browser save runtime contracts > remove after save removes committed images only",
         "node:tests/test_bulk_views_save_preferences_e2e.cjs::bulk displays and save preferences in Chromium"
       ]
@@ -444,6 +446,8 @@
       "observation": "保存失敗・取消で出力を巻き戻さず、一覧削除だけが失敗したときは保存済みだが削除できなかったことを表示する。",
       "status": "automated",
       "testIds": [
+        "node:tests/gallery/test_gallery_save_filters_e2e.cjs::single overwrite defers thumbnails until catalog removal fails",
+        "node:tests/gallery/test_gallery_save_filters_e2e.cjs::bulk overwrite defers thumbnails until catalog removal fails",
         "node:tests/test_browser_save_runtime.cjs::browser save runtime contracts > remove after save respects enablement and failures"
       ]
     },
