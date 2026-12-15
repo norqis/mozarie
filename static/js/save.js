@@ -12,7 +12,7 @@ function isCancelledSaveSourceAccess(error) {
   return error?.name === "AbortError";
 }
 
-async function publishCommittedCatalogImages(committed, imageId = null) {
+async function publishCommittedCatalogImages(committed, imageId, deferRender) {
   if (Array.isArray(committed?.images)) state.images = committed.images;
   else if (imageId && typeof committed?.relativePath === "string") {
     state.images = state.images.map((image) => image.id === imageId
@@ -25,7 +25,7 @@ async function publishCommittedCatalogImages(committed, imageId = null) {
   loadReviewedPaths();
   const current = imageId && state.currentId === imageId ? state.images.find((image) => image.id === imageId) : null;
   if (current) $("#currentFileName").textContent = imageDisplayPath(current);
-  renderCatalogViews();
+  if (!deferRender) renderCatalogViews();
 }
 
 function isTerminalApply(job) {
@@ -697,7 +697,7 @@ async function startSingleSave(event) {
       if (sourceAction === "deleted") updatePendingSaveAction(saveToken, "deleted");
       commitStarted = true;
       committed = await commitBrowserSaveWithRetry({ imageId: save.imageId, candidateRevision: entry.candidateRevision, saveToken, sourceAction, ...(sourceAction === "overwrite" && access?.fileHandle ? sourceCommitMetadata(sourceRename?.replacement || access) : {}) });
-      if (sourceAction === "overwrite") await publishCommittedCatalogImages(committed, save.imageId);
+      if (sourceAction === "overwrite") await publishCommittedCatalogImages(committed, save.imageId, removeSaved && !committed.stale);
       if (committed.sourceDeletePending) browserSourceDelete = { deleted: false, retryable: false };
       if (copying && committed.outputPath) output = committed.outputPath;
       if (copying && deleteOriginal && access?.fileHandle) browserSourceDelete = committed.stale
@@ -717,6 +717,7 @@ async function startSingleSave(event) {
     // A copy that retains its source does not change the catalogue. Avoid the
     // expensive image reload (and forced editor reload) in that common path.
     // Overwrites and source deletion do need authoritative reconciliation.
+    let refreshCatalog = false;
     if ((sourceAction === "overwrite") || deleteOriginal) {
       const capturedProjectId = state.project?.id || null;
       const capturedCatalogGeneration = state.serverCatalogGeneration;
@@ -730,21 +731,28 @@ async function startSingleSave(event) {
       if (latest) {
       reconcileCatalogSnapshot(latest, capturedProjectId, capturedCatalogGeneration); state.images = latest.images;
       loadReviewedPaths();
-      const savedImage = state.images.find((item) => item.id === save.imageId);
       if (deleteOriginal && cleanupProjectId && !state.images.some((item) => item.id === save.imageId)
         && await forgetProjectImageSources(cleanupProjectId, [save.imageId]) && cleanupIntent) {
         await clearProjectSourceCleanup({ intentIds: [cleanupIntent] });
       }
       pruneSourceAccess();
-      if (deleteOriginal) reconcileBrowserSaveState();
-      else if (savedImage && state.currentId === save.imageId) await selectImage(save.imageId, true, { saveCurrentDraft: false });
-      renderCatalogViews();
+      refreshCatalog = true;
       }
     }
     let listRemovalFailed = false;
+    let removalRendered = false;
     if (removeSaved && !committed.stale && (copying || !noEffect)) {
-      try { await removeSavedCatalogEntries([save.imageId], catalogEpoch, removalSelection); }
+      try { removalRendered = await removeSavedCatalogEntries([save.imageId], catalogEpoch, removalSelection); }
       catch (error) { console.warn("保存後の一覧削除に失敗しました: %s", error?.code || error); listRemovalFailed = true; }
+    }
+    if (refreshCatalog && isCurrentCatalogEpoch(catalogEpoch)) {
+      if (!deleteOriginal && state.currentId === save.imageId && state.images.some((item) => item.id === save.imageId)) {
+        await selectImage(save.imageId, true, { saveCurrentDraft: false });
+      }
+      if (!removalRendered) {
+        if (deleteOriginal) reconcileBrowserSaveState();
+        else renderCatalogViews();
+      }
     }
     state.singleSave = null;
     if (browserSourceDelete && !browserSourceDelete.deleted) {
@@ -1686,20 +1694,24 @@ async function runBrowserSave(imageIds, suffix, deleteOriginal, mode = "copy", r
         } catch (error) {
           showApplyError(error);
         }
-        if (catalogCurrent) {
-          pruneSourceAccess();
-          reconcileBrowserSaveState();
-          if (save.reloadCurrent && state.currentId && state.images.some((image) => image.id === state.currentId)) {
-            await selectImage(state.currentId, true, { saveCurrentDraft: false });
-          }
-        }
       }
+      // Render only the final catalog. Refreshing overwritten thumbnails here
+      // would race their removal and request images that no longer exist.
+      const reloadId = save.reloadCurrent && state.currentId;
+      let removalRendered = false;
       if (inputs.removeSaved && save.savedImageIds.size) {
         try {
-          await removeSavedCatalogEntries([...save.savedImageIds], save.catalogEpoch, save.removalSelection);
+          removalRendered = await removeSavedCatalogEntries([...save.savedImageIds], save.catalogEpoch, save.removalSelection);
         } catch (error) {
           console.warn("保存後の一覧削除に失敗しました: %s", error?.code || error);
-          setApplyResult(`${$("#applyResult").textContent} ${t("apply.removeSavedFailed")}`, true);
+          setApplyResult(`${$("#applyResult").textContent} ${t("apply.removeSavedFailed")}`);
+          showUserError(error, $("#applyStartButton"));
+        }
+      }
+      if (catalogCurrent && isCurrentCatalogEpoch(save.catalogEpoch)) {
+        if (!removalRendered) reconcileBrowserSaveState();
+        if (reloadId && state.currentId === reloadId && state.images.some((image) => image.id === reloadId)) {
+          await selectImage(reloadId, true, { saveCurrentDraft: false });
         }
       }
     } finally {

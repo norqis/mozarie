@@ -254,3 +254,70 @@ test("zero-target masked filter disables start and switching to all completes th
     await closeServer(fixture.server);
   }
 });
+
+async function verifyRemovalThumbnails({ batch, fail }) {
+  const fixture = await startFixtureServer();
+  const images = [record("A"), record("B")];
+  fixture.setCatalog(images);
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  const ids = batch ? ["A", "B"] : ["A"];
+  const requests = [];
+  let release;
+  const barrier = new Promise((resolve) => { release = resolve; });
+  try {
+    await page.goto(fixture.url, { waitUntil: "domcontentloaded" });
+    await page.locator('.gallery-item[data-id="A"]').click();
+    await page.waitForFunction(() => state.currentId === "A" && state.currentImage && !state.pendingImageId);
+    await page.locator(batch ? "#saveAllButton" : "#saveButton").click();
+    const prefix = batch ? "#apply" : "#singleSave";
+    if (batch) await setChecked(page, "[data-apply-image-filter]", []);
+    await page.locator(prefix + "OverwriteMode").check();
+    await page.locator(prefix + "RemoveSaved").check();
+    // The next catalog snapshot reports fresh bytes only for overwritten files.
+    fixture.setCatalog(images.map((image) => ids.includes(image.id) ? { ...image, assetVersion: "saved" } : image));
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith("/api/thumbnail/") && url.searchParams.get("v") === "saved") requests.push(url.pathname.split("/").pop());
+    });
+    const pattern = "**/api/catalog/remove";
+    await page.route(pattern, async (route) => {
+      await barrier;
+      if (fail) await route.fulfill({ status: 400, json: { error_code: "input_invalid" } });
+      else await route.continue();
+    });
+    const removal = page.waitForRequest(pattern, { timeout: 10000 });
+    await page.locator(prefix + "StartButton").click();
+    assert.deepEqual((await removal).postDataJSON().imageIds.sort(), ids);
+    // Hold removal through a paint so queued IntersectionObserver callbacks run.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.deepEqual(requests, []);
+    release();
+    await page.waitForFunction(() => !state.saving && !state.saveStarting && !state.applyRunning);
+    if (fail) {
+      await page.waitForFunction((count) => [...document.querySelectorAll('#gallery img[src*="v=saved"]')].filter((img) => img.naturalWidth).length === count, ids.length);
+      assert.deepEqual(requests.sort(), ids);
+      assert.equal(await page.evaluate(() => state.currentId), "A");
+      assert.equal(await page.locator(prefix + "Result").evaluate((el) => el.textContent.includes(t("apply.removeSavedFailed"))), true);
+    } else {
+      assert.deepEqual(await page.evaluate(() => state.images.map((image) => image.id)), batch ? [] : ["B"]);
+      assert.deepEqual(requests, []);
+    }
+  } finally {
+    release();
+    await browser.close();
+    await closeServer(fixture.server);
+  }
+}
+
+test("single overwrite defers thumbnails until catalog removal succeeds", { timeout: 30000 },
+  () => verifyRemovalThumbnails({ batch: false, fail: false }));
+
+test("single overwrite defers thumbnails until catalog removal fails", { timeout: 30000 },
+  () => verifyRemovalThumbnails({ batch: false, fail: true }));
+
+test("bulk overwrite defers thumbnails until catalog removal succeeds", { timeout: 30000 },
+  () => verifyRemovalThumbnails({ batch: true, fail: false }));
+
+test("bulk overwrite defers thumbnails until catalog removal fails", { timeout: 30000 },
+  () => verifyRemovalThumbnails({ batch: true, fail: true }));
