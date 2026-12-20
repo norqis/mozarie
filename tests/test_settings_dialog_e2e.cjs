@@ -279,6 +279,62 @@ test("SD-016 SD-018 SD-019 general execution settings save their exact values an
   });
 });
 
+test("startup update toast opens info and preserves editor navigation until dismissed", { timeout: 30000 }, async () => {
+  const fixture = await startFixtureServer();
+  let browser;
+  try {
+    fixture.setUpdateAvailable(true);
+    fixture.deferUpdateStatus();
+    browser = await chromium.launch();
+    const page = await browser.newPage();
+    page.setDefaultTimeout(6000);
+    await page.goto(fixture.url, { waitUntil: "domcontentloaded" });
+    await page.locator('.gallery-item[data-id="sample"]').click();
+    await page.waitForFunction(() => state.currentId === "sample" && state.currentImage && !state.pendingImageId);
+    const focus = await page.evaluateHandle(() => document.activeElement);
+    fixture.releaseUpdateStatus();
+    const toast = page.locator("#updateToast");
+    await toast.waitFor();
+    assert.ok(await page.evaluate((initial) => initial === document.activeElement, focus));
+    const box = await page.locator("#updateNotification").boundingBox();
+    const bar = await page.locator(".appbar").boundingBox();
+    assert.ok(box.y >= bar.y + bar.height && box.y < bar.y + bar.height + 40);
+    assert.ok(box.x + box.width <= bar.width && box.x + box.width >= bar.width - 40);
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(() => state.currentId === "sample-two" && state.currentImage && !state.pendingImageId);
+    await toast.click();
+    await page.locator("#checkUpdateButton").waitFor();
+    assert.equal(await page.locator("#settingsTabInfo").getAttribute("aria-selected"), "true");
+    assert.equal(await page.locator("#checkUpdateButton").getAttribute("data-available"), "true");
+    assert.ok(await toast.isHidden());
+    await page.locator("#settingsCloseButton").click();
+    await page.waitForFunction(() => document.activeElement.id === "settingsButton");
+    assert.equal(fixture.updateRequests.length, 1);
+    await page.clock.install();
+    await page.addInitScript(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.evaluate(() => appStartup);
+    await page.clock.fastForward(2000);
+    assert.equal(fixture.updateRequests.length, 1, "hidden tab postpones the startup check");
+    await page.evaluate(() => {
+      delete document.visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.locator("#updateToastClose").click();
+    assert.ok(await toast.isHidden());
+    assert.equal(await page.locator("#settingsDialog").isVisible(), false);
+    assert.equal(fixture.updateRequests.length, 2);
+    assert.equal(fixture.updatePreparations.length, 0);
+    assert.equal(fixture.updateStarts.length, 0);
+  } finally {
+    fixture.releaseUpdateStatus();
+    await browser?.close();
+    await closeServer(fixture.server);
+  }
+});
+
 test("SD-096 update check shows current and latest versions then starts the confirmed update", { timeout: 60000 }, async () => {
   await withSettingsPage(async (page, fixture) => {
     fixture.setUpdateAvailable(true);
@@ -289,7 +345,7 @@ test("SD-096 update check shows current and latest versions then starts the conf
     assert.equal(fixture.updateRequests.length, checksBefore + 1);
     assert.equal(await page.locator("#settingsVersion").textContent(), "v1.0.0");
     assert.match(await page.locator("#updateStatus").textContent(), /新しいバージョン|available/i);
-    assert.equal(await page.locator("#updateToast").isHidden(), false);
+    assert.equal(await page.locator("#updateToast").isHidden(), true, "the update notice does not cover an open settings dialog");
     await page.locator("#checkUpdateButton").click();
     await page.waitForFunction(() => document.querySelector("#confirmDialog").open);
     assert.match(await page.locator("#confirmMessage").textContent(), /更新|update/i);
