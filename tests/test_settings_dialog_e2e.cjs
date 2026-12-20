@@ -296,10 +296,18 @@ test("startup update toast opens info and preserves editor navigation until dism
     const toast = page.locator("#updateToast");
     await toast.waitFor();
     assert.ok(await page.evaluate((initial) => initial === document.activeElement, focus));
-    const box = await page.locator("#updateNotification").boundingBox();
-    const bar = await page.locator(".appbar").boundingBox();
-    assert.ok(box.y >= bar.y + bar.height && box.y < bar.y + bar.height + 40);
-    assert.ok(box.x + box.width <= bar.width && box.x + box.width >= bar.width - 40);
+    const notice = page.locator("#updateNotification");
+    await notice.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+    const settings = page.locator("#settingsButton");
+    for (const width of [1280, 900, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      const box = await notice.boundingBox();
+      const bar = await page.locator(".appbar").boundingBox();
+      const button = await settings.boundingBox();
+      assert.ok(box.y >= bar.y && box.y + box.height <= bar.y + bar.height, "toast stays within the header");
+      assert.ok(width - box.x - box.width >= 0 && width - box.x - box.width <= 16);
+      assert.ok(button.x + button.width <= box.x, "settings remains accessible beside the toast");
+    }
     await page.keyboard.press("ArrowRight");
     await page.waitForFunction(() => state.currentId === "sample-two" && state.currentImage && !state.pendingImageId);
     await toast.click();
@@ -324,6 +332,8 @@ test("startup update toast opens info and preserves editor navigation until dism
     });
     await page.locator("#updateToastClose").click();
     assert.ok(await toast.isHidden());
+    const restored = await settings.boundingBox();
+    assert.ok(page.viewportSize().width - restored.x - restored.width <= 16, "closing releases header space");
     assert.equal(await page.locator("#settingsDialog").isVisible(), false);
     assert.equal(fixture.updateRequests.length, 2);
     assert.equal(fixture.updatePreparations.length, 0);
