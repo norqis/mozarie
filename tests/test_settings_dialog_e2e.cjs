@@ -289,8 +289,15 @@ test("startup update toast opens info and preserves editor navigation until dism
     const page = await browser.newPage();
     page.setDefaultTimeout(6000);
     await page.goto(fixture.url, { waitUntil: "domcontentloaded" });
-    await page.locator('.gallery-item[data-id="sample"]').click();
-    await page.waitForFunction(() => state.currentId === "sample" && state.currentImage && !state.pendingImageId);
+    await page.evaluate(() => appStartup);
+    const widths = [1280, 900, 1024];
+    const headerLayout = async (width) => {
+      await page.setViewportSize({ width, height: 800 });
+      return page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".appbar-commands button, #connectionStatus, #settingsButton")]
+        .map((item) => [item.id, item.getBoundingClientRect().toJSON()])));
+    };
+    const before = new Map();
+    for (const width of widths) before.set(width, await headerLayout(width));
     const focus = await page.evaluateHandle(() => document.activeElement);
     fixture.releaseUpdateStatus();
     const toast = page.locator("#updateToast");
@@ -299,15 +306,24 @@ test("startup update toast opens info and preserves editor navigation until dism
     const notice = page.locator("#updateNotification");
     await notice.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
     const settings = page.locator("#settingsButton");
-    for (const width of [1280, 900, 1024]) {
-      await page.setViewportSize({ width, height: 800 });
+    for (const width of widths) {
+      const header = await headerLayout(width);
+      assert.deepEqual(header, before.get(width), "showing the toast does not shift header controls");
       const box = await notice.boundingBox();
       const bar = await page.locator(".appbar").boundingBox();
-      const button = await settings.boundingBox();
       assert.ok(box.y >= bar.y && box.y + box.height <= bar.y + bar.height, "toast stays within the header");
-      assert.ok(width - box.x - box.width >= 0 && width - box.x - box.width <= 16);
-      assert.ok(button.x + button.width <= box.x, "settings remains accessible beside the toast");
+      const inset = width - box.x - box.width;
+      assert.ok(box.y <= 8 && inset >= 0 && inset <= 12, "toast overlays the top-right corner");
+      const label = toast.locator('[data-i18n="update.available"]');
+      assert.equal(await label.innerText(), "新しいバージョンがあります");
+      const version = toast.locator("#updateToastVersion");
+      assert.equal(await version.innerText(), "v1.0.1");
+      assert.ok(await version.isVisible());
+      assert.ok((await label.boundingBox()).width > 100, "keep the update message visible even in narrow windows");
     }
+    await page.locator('.gallery-item[data-id="sample"]').click();
+    await page.waitForFunction(() => state.currentId === "sample" && state.currentImage && !state.pendingImageId);
+    await toast.waitFor();
     await page.keyboard.press("ArrowRight");
     await page.waitForFunction(() => state.currentId === "sample-two" && state.currentImage && !state.pendingImageId);
     await toast.click();
@@ -332,9 +348,11 @@ test("startup update toast opens info and preserves editor navigation until dism
     });
     await page.locator("#updateToastClose").click();
     assert.ok(await toast.isHidden());
-    const restored = await settings.boundingBox();
-    assert.ok(page.viewportSize().width - restored.x - restored.width <= 16, "closing releases header space");
+    for (const width of widths) assert.deepEqual(await headerLayout(width), before.get(width), "dismissal preserves the header");
     assert.equal(await page.locator("#settingsDialog").isVisible(), false);
+    await settings.click();
+    await page.locator("#settingsTabGeneral").waitFor();
+    assert.equal(await page.locator("#settingsTabGeneral").getAttribute("aria-selected"), "true");
     assert.equal(fixture.updateRequests.length, 2);
     assert.equal(fixture.updatePreparations.length, 0);
     assert.equal(fixture.updateStarts.length, 0);
