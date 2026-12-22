@@ -46,19 +46,22 @@ def _open_browser(url: str) -> None:
         LOGGER.exception("ブラウザを自動で開けませんでした。次のURLを開いてください: %s", url)
 
 
-def _open_ui(url: str) -> None:
+def _open_ui(url: str, http_server: ThreadingHTTPServer) -> None:
     if sys.platform == "win32" and os.environ.get("MOZARIE_BROWSER") != "1":
         try:
             from mozarie.desktop import launch
             launch(url)
-            return
         except Exception as exc:
             LOGGER.warning("WebView2 を利用できないためブラウザで開きます: %s", exc)
+        else:
+            if not getattr(http_server, "mozarie_update_requested", False):
+                http_server.shutdown()
+            return
     _open_browser(url)
 
 
-def _schedule_browser_open(url: str) -> threading.Timer:
-    timer = threading.Timer(0.1, _open_ui, args=(url,))
+def _schedule_browser_open(url: str, http_server: ThreadingHTTPServer) -> threading.Timer:
+    timer = threading.Timer(0.1, _open_ui, args=(url, http_server))
     timer.daemon = True
     timer.start()
     return timer
@@ -105,7 +108,7 @@ def main() -> None:
             url = f"http://127.0.0.1:{port}"
             LOGGER.info("Mozarieを起動しました: %s", url)
             if state is None or state.settings["general"]["open_browser"]:
-                _schedule_browser_open(url)
+                _schedule_browser_open(url, http_server)
             try:
                 http_server.serve_forever()
             except KeyboardInterrupt:

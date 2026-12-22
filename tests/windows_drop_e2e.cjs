@@ -18,8 +18,9 @@ async function main() {
   const browser = await chromium.connectOverCDP(endpoint);
   try {
     const context = browser.contexts()[0];
-    const page = context.pages().find(p => p.url().startsWith(origin + "/"));
+    const page = context.pages()[0] ?? await context.waitForEvent("page", { timeout: 15000 });
     page.setDefaultTimeout(15000);
+    await page.waitForURL(origin + "/**");
     await page.waitForFunction(() => state.settings && state.images.length && !state.projectOperationPending);
     let pickerRequests = 0;
     await page.route("**/api/output-directory/pick", route => {

@@ -1820,8 +1820,9 @@ class MozarieTests(unittest.TestCase):
     def test_browser_open_is_scheduled_once_as_daemon(self):
         with patch("server.threading.Timer") as timer_class:
             timer = timer_class.return_value
-            _schedule_browser_open("http://127.0.0.1:8765")
-        timer_class.assert_called_once_with(0.1, server_entry._open_ui, args=("http://127.0.0.1:8765",))
+            http_server = Mock()
+            _schedule_browser_open("http://127.0.0.1:8765", http_server)
+        timer_class.assert_called_once_with(0.1, server_entry._open_ui, args=("http://127.0.0.1:8765", http_server))
         self.assertTrue(timer.daemon)
         timer.start.assert_called_once_with()
 
@@ -1841,7 +1842,7 @@ class MozarieTests(unittest.TestCase):
 
         basic_config.assert_not_called()
         server_class.assert_called_once_with(("127.0.0.1", 9876), MosaicHandler)
-        schedule_browser.assert_called_once_with("http://127.0.0.1:9876")
+        schedule_browser.assert_called_once_with("http://127.0.0.1:9876", fake_server)
         fake_server.server_close.assert_called_once_with()
         shutdown.assert_called_once_with()
         popen.assert_not_called()
