@@ -151,6 +151,12 @@
         "python:tests.saving.test_numbered_overwrite_batches.NumberedOverwriteBatchTests.test_browser_write_failure_drains_started_writes_before_rollback",
         "python:tests.saving.test_numbered_overwrite_batches.NumberedOverwriteBatchTests.test_external_conflicts_are_all_reported_before_tokens_or_writes",
         "node:tests/saving/test_active_save_recovery_e2e.cjs::overlapping same-tab recovery shares its outcome and a later retry runs again",
+        "node:tests/test_browser_save_runtime.cjs::live format conversion finalizes with the dropped grant without reopening the overwrite journal",
+        "node:tests/test_import_drop_contract.cjs::trusted native drops use only verified parents and preserve picker fallback for other files",
+        "python:tests.test_desktop_launcher.DesktopLauncherTests.test_native_window_reuses_verified_build_and_falls_back_on_runtime_error",
+        "python:tests.test_desktop_launcher.DesktopLauncherTests.test_unverified_package_never_runs",
+        "python:tests.test_desktop_launcher.DesktopLauncherTests.test_browser_option_bypasses_native_launch",
+        "python:tests.test_desktop_launcher.DesktopLauncherTests.test_missing_compiler_opens_browser_without_download",
         "python:tests.test_settings_import_regressions.SettingsImportRegressionTests.test_live_native_jpeg_drag_overwrites_single_and_batch_without_folder_picker"
       ]
     },

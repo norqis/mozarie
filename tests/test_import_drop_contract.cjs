@@ -68,3 +68,55 @@ test("drop cancellation discards snapshots while handle access is pending", asyn
   session.cancelled = true; release(null);
   assert.equal((await pending).handleEntries.length, 0);
 });
+
+test("trusted native drops use only verified parents and preserve picker fallback for other files", async () => {
+  const context = interaction();
+  Object.assign(context, { File, crypto: require("node:crypto").webcrypto, setTimeout, clearTimeout });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../static/js/save.js"), "utf8"), context);
+  const webview = new EventTarget();
+  context.window.__mozarieNativeDrop = true;
+  context.window.chrome = { webview };
+  const files = ["one.png", "two.png", "three.png", "four.png", "notes.txt", "folder.png"].map((name) => new File(["image"], name));
+  const handles = files.map((file) => ({ name: file.name, kind: "file" }));
+  handles[5] = { kind: "directory", name: files[5].name, async *values() {} };
+  const transfer = { items: files.map((file, i) => ({
+    kind: "file", getAsFile: () => file, getAsFileSystemHandle: async () => handles[i],
+  })) };
+  const resolved = { name: files[0].name, kind: "file", isSameEntry: async (other) => other === handles[0] };
+  const parent = { kind: "directory", async getFileHandle(name) {
+    return name === files[0].name ? resolved : { name, isSameEntry: async () => false };
+  } };
+  const requests = [];
+  webview.postMessageWithAdditionalObjects = (data, objects) => {
+    requests.push({ data, objects });
+    if (objects[0] === files[3]) throw new Error("unavailable");
+  };
+  const session = context.state.importSession;
+  await context.directFilesFromDrop(transfer, session, false);
+  assert.equal(requests.length, 0);
+  const pending = context.directFilesFromDrop(transfer, session, true);
+  await new Promise(setImmediate);
+  assert.deepEqual(requests.map(({ objects }) => objects[0]), files.slice(0, 4));
+  assert.equal(new Set(requests.map(({ data }) => data.id)).size, 4);
+  for (const { data, objects } of requests.slice(0, 3).reverse()) {
+    assert.equal(data.type, "mozarie-drop");
+    webview.dispatchEvent(Object.assign(new Event("message"), { data, additionalObjects: objects[0] === files[2] ? [] : [parent] }));
+  }
+  const { handleEntries } = await pending;
+  assert.equal(require("node:events").getEventListeners(webview, "message").length, 0);
+  assert.equal(handleEntries[0].parentHandle, parent);
+  assert.equal(handleEntries[0].handle, resolved);
+  assert.equal(handleEntries[0].file, files[0]);
+  for (let i = 1; i < 5; ++i) {
+    assert.equal(handleEntries[i].parentHandle, null);
+    assert.equal(handleEntries[i].handle, handles[i]);
+  }
+  let picks = 0;
+  context.window.showDirectoryPicker = async () => { picks++; return parent; };
+  context.state.images = [{ id: 0 }, { id: 1 }];
+  context.state.sourceAccess = new Map(handleEntries.map(({ handle, parentHandle }, id) => [id, { fileHandle: handle, parentHandle }]));
+  context.beginSaveSourcePreparation([0], "overwrite", false, "jpg");
+  assert.equal(picks, 0);
+  context.beginSaveSourcePreparation([1], "overwrite", false, "jpg");
+  assert.equal(picks, 1);
+});

@@ -54,6 +54,12 @@ Do not mix the CUDA and DirectML ONNX Runtime packages in the same `.venv`. If a
 .\run.bat
 ```
 
+On Windows, automatic launch opens a dedicated window with a separate browser profile. On first use and when the window component changes, Mozarie downloads the WebView2 SDK from NuGet, verifies its SHA-256 hash, and caches the required files in `%LOCALAPPDATA%\Mozarie`.
+
+Drop an image into this window to overwrite it without selecting its parent folder again. **Changing the extension in overwrite mode replaces the original file with the new file.** If the window is unavailable, Mozarie opens your usual browser, which may require folder selection depending on its permissions.
+
+Use `.\run.bat --browser` to open your usual browser. Use the same browser profile and port as before to access existing file permissions and recover pending saves.
+
 After the first start, choose a primary model in **Settings > Detection**.
 
 ## Models

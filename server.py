@@ -37,7 +37,6 @@ def _handle_server_error(server: ThreadingHTTPServer, request, client_address) -
 
 
 def _open_browser(url: str) -> None:
-    launch_update = False
     try:
         if not webbrowser.open(url):
             LOGGER.warning("ブラウザを自動で開けませんでした。次のURLを開いてください: %s", url)
@@ -47,8 +46,19 @@ def _open_browser(url: str) -> None:
         LOGGER.exception("ブラウザを自動で開けませんでした。次のURLを開いてください: %s", url)
 
 
+def _open_ui(url: str) -> None:
+    if sys.platform == "win32" and os.environ.get("MOZARIE_BROWSER") != "1":
+        try:
+            from mozarie.desktop import launch
+            launch(url)
+            return
+        except Exception as exc:
+            LOGGER.warning("WebView2 を利用できないためブラウザで開きます: %s", exc)
+    _open_browser(url)
+
+
 def _schedule_browser_open(url: str) -> threading.Timer:
-    timer = threading.Timer(0.1, _open_browser, args=(url,))
+    timer = threading.Timer(0.1, _open_ui, args=(url,))
     timer.daemon = True
     timer.start()
     return timer

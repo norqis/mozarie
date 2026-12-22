@@ -733,7 +733,46 @@ async function collectImportHandle(handle, relativePath, parentHandle, rootHandl
   return true;
 }
 
-async function directFilesFromDrop(dataTransfer, session) {
+async function attachNativeDropParents(snapshots) {
+  const webview = window.chrome?.webview;
+  if (!webview?.postMessageWithAdditionalObjects) return;
+  const pending = new Map();
+  function receive(event) {
+    if (event.data?.type !== "mozarie-drop") return;
+    pending.get(event.data.id)?.(event.additionalObjects?.[0]);
+    pending.delete(event.data.id);
+  }
+  webview.addEventListener("message", receive);
+  const timeout = setTimeout(() => {
+    for (const resolve of pending.values()) resolve(null);
+  }, 5000);
+  try {
+    await Promise.all(snapshots.map(async (snapshot) => {
+      const { file, handle } = snapshot;
+      if (handle?.kind !== "file" || !(file instanceof File) || file.name !== handle.name || !isSupportedImageFile(file)) return;
+      try {
+        const parent = await new Promise((resolve) => {
+          const id = crypto.randomUUID();
+          pending.set(id, resolve);
+          webview.postMessageWithAdditionalObjects({ type: "mozarie-drop", id }, [file]);
+        });
+        if (parent?.kind !== "directory") return;
+        const resolved = await parent.getFileHandle(file.name);
+        if (await resolved.isSameEntry(handle)) {
+          snapshot.handle = resolved;
+          snapshot.parentHandle = parent;
+        }
+      } catch {
+        // Keep the original drop handle and let save request the folder if needed.
+      }
+    }));
+  } finally {
+    clearTimeout(timeout);
+    webview.removeEventListener("message", receive);
+  }
+}
+
+async function directFilesFromDrop(dataTransfer, session, trusted = false) {
   // Both APIs must be called during the drop event, before its data store is
   // protected again. Keep File snapshots when handle access is unsupported,
   // rejected, or returns null (for example a drag from another application).
@@ -747,9 +786,10 @@ async function directFilesFromDrop(dataTransfer, session) {
   });
   const snapshots = pending.length ? await Promise.all(pending) : files.map((file) => ({ handle: null, file }));
   const entries = [];
-  for (const { handle, file } of snapshots) {
+  if (trusted && window.__mozarieNativeDrop && !session.cancelled) await attachNativeDropParents(snapshots);
+  for (const { handle, file, parentHandle = null } of snapshots) {
     if (handle) {
-      if (!await collectImportHandle(handle, handle.name, null, null, entries, session, file)) break;
+      if (!await collectImportHandle(handle, handle.name, parentHandle, null, entries, session, file)) break;
     } else {
       if (!await waitForImportSession(session)) break;
       if (file) entries.push(droppedFile(file, file.webkitRelativePath || file.name));
@@ -1170,7 +1210,7 @@ async function importDroppedFiles(event) {
   let name = "";
   try {
     showProcessing({ kind: "import", state: "running", total: 1, completed: 0, current: "" });
-    const dropped = await directFilesFromDrop(event.dataTransfer, session);
+    const dropped = await directFilesFromDrop(event.dataTransfer, session, event.isTrusted);
     if (!await waitForImportSession(session)) return;
     name = importProjectDirectoryName(dropped?.handleEntries || dropped || []);
     if (dropped?.handleEntries) await importHandleEntries(dropped.handleEntries, session);

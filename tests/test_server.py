@@ -1821,7 +1821,7 @@ class MozarieTests(unittest.TestCase):
         with patch("server.threading.Timer") as timer_class:
             timer = timer_class.return_value
             _schedule_browser_open("http://127.0.0.1:8765")
-        timer_class.assert_called_once_with(0.1, _open_browser, args=("http://127.0.0.1:8765",))
+        timer_class.assert_called_once_with(0.1, server_entry._open_ui, args=("http://127.0.0.1:8765",))
         self.assertTrue(timer.daemon)
         timer.start.assert_called_once_with()
 

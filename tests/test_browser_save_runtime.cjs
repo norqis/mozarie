@@ -1586,6 +1586,35 @@ function configureFormattedOverwrite(runtime, fixture, sourceName, format) {
   return { image, access };
 }
 
+nodeTest("live format conversion finalizes with the dropped grant without reopening the overwrite journal", async (t) => {
+  const fixture = formattedSourceFixture();
+  let payload;
+  const runtime = createRuntime({ commit: ({ options }) => {
+    payload = JSON.parse(options.body);
+    return jsonResponse({ cleared: true, stale: false, images: [] });
+  } });
+  const db = await new Promise((resolve) => {
+    const request = runtime.window.indexedDB.open();
+    request.onsuccess = () => resolve(request.result);
+  });
+  const transaction = db.transaction;
+  const operations = [];
+  t.mock.method(db, "transaction", (name, mode) => {
+    if (payload && name === "sourceOverwrites") {
+      operations.push(mode);
+      if (mode === "readonly") throw new Error("WebView2 grant unavailable after clone");
+    }
+    return transaction(name, mode);
+  });
+  configureFormattedOverwrite(runtime, fixture, "source.png", "jpg");
+  await runtime.runBrowserSave(["image-1"], "", false, "overwrite");
+  assert.ok(operations.includes("readwrite"));
+  assert.ok(!operations.includes("readonly"));
+  assert.equal("overwrite" in payload, false);
+  assert.deepEqual([...fixture.files.keys()], ["source.jpg"]);
+  assert.ok(runtime.requests.some(({ path }) => path === "/api/save/ack"));
+});
+
 async function runFormattedHandleWriteFailureCase() {
   const fixture = formattedSourceFixture({ failWrite: true });
   const runtime = createRuntime({ commit: () => jsonResponse({ cleared: true, stale: false, images: [] }) });
