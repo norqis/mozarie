@@ -18,6 +18,8 @@ class HiddenHarness {
     [STAThread] static void Main(string[] args) {
         using (var form = new DesktopHost(new Uri(args[0]), args[1]))
         using (var timer = new Timer { Interval = 100 }) {
+            using (var bitmap = form.Icon.ToBitmap())
+                bitmap.Save("window.png", System.Drawing.Imaging.ImageFormat.Png);
             form.ShowInTaskbar = false;
             form.Opacity = 0;
             form.StartPosition = FormStartPosition.Manual;
@@ -52,7 +54,7 @@ class WindowsDropTest(unittest.TestCase):
             compiler, "/nologo", "/target:winexe", "/platform:x64", "/main:HiddenHarness",
             "/reference:System.Web.Extensions.dll", "/reference:System.Drawing.dll",
             "/reference:System.Windows.Forms.dll", *("/reference:" + name for name in desktop._MANAGED),
-            "/out:HiddenHarness.exe", desktop._SOURCE, "HiddenHarness.cs",
+            "/win32icon:" + str(desktop._ICON), "/out:HiddenHarness.exe", desktop._SOURCE, "HiddenHarness.cs",
         ], cwd=directory, check=True)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -82,6 +84,9 @@ class WindowsDropTest(unittest.TestCase):
                         break
                     except PermissionError:
                         time.sleep(0.1)
+        with Image.open(directory / "window.png") as actual, Image.open(desktop._ICON) as icon:
+            expected_icon = icon.ico.getimage(actual.size)
+            self.assertEqual(actual.convert("RGBA").tobytes(), expected_icon.convert("RGBA").tobytes())
         self.assertEqual(list(source.parent.iterdir()), [source.with_suffix(".png")])
         with Image.open(source.with_suffix(".png")) as saved:
             self.assertEqual(saved.format, "PNG")

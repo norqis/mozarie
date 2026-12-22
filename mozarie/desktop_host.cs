@@ -33,6 +33,7 @@ sealed class DesktopHost : Form
         start = url;
         profile = userDataFolder;
         Text = "Mozarie";
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(typeof(DesktopHost).Assembly.Location);
         Width = 1440;
         Height = 950;
         Controls.Add(view);

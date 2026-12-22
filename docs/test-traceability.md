@@ -208,11 +208,11 @@ node --test tests/test_verification_contracts.cjs
 
 `test_live_drag_handle_overwrites_original_without_parent_picker` は、実HTTP・Chromiumと隔離OPFS上のドラッグ元ファイルで、名前変更なし・元形式の単一／一括上書きを確認する。保存前の名前と形式、親フォルダー選択0回、Windows保存先フォルダー選択API要求0回、通常と800×600表示での保存ボタンと保存先変更ボタンの非重複、クリックとEnterキーでの保存、書込権限要求1回、元ファイルの実バイト更新を照合する。明示的な名前変更をプロジェクトに保存して再読込した場合は、変更名が残り、親フォルダー選択が1回必要になることも確認する。
 
-SV-011.1 の `tests/test_import_drop_contract.cjs` は、専用ウィンドウから受け取った親フォルダー内の画像とドロップした画像が同一の場合だけ親を保持し、それ以外では従来のフォルダー選択経路を残すことを確認する。`tests/test_desktop_launcher.py` は通信・コンパイラー・プロセス起動を置換し、検証済みビルドの再利用、ハッシュ不一致時の実行拒否、コンパイラー欠落・起動失敗時のブラウザーへの切り替え、`run.bat --browser` で専用ウィンドウの準備を省くことを確認する。
+SV-011.1 の `tests/test_import_drop_contract.cjs` は、専用ウィンドウから受け取った親フォルダー内の画像とドロップした画像が同一の場合だけ親を保持し、それ以外では従来のフォルダー選択経路を残すことを確認する。`tests/test_desktop_launcher.py` は通信・コンパイラー・プロセス起動を置換し、検証済みビルドの再利用、favicon.icoの埋め込み指定とアイコン変更時の再ビルド、ハッシュ不一致時の実行拒否、コンパイラー欠落・起動失敗時のブラウザーへの切り替え、`run.bat --browser` で専用ウィンドウの準備を省くことを確認する。
 
 SV-011.1 の `tests/test_browser_save_runtime.cjs` は、PNGをJPEGに変換して上書きする際、保存確定後にIndexedDBの上書き記録を再読込すると権限が失われる状況を再現する。ドロップ時のアクセス権を使って再読込を避け、変換後のJPEGだけを残し、サーバーへ保存完了を通知することを確認する。
 
-Windows専用の追加自動試験は `python -m tests.windows_drop_e2e` で実行する。通常のCI収集とは別に、一時プロファイルの実WebView2でJPEGを初回ドロップし、親フォルダーを選び直さずに左右反転してPNGで上書きする。保存前の元ファイル保持、保存後の旧名の消失・PNGの寸法と画素を照合する。Explorerの操作は対象外とする。
+Windows専用の追加自動試験は `python -m tests.windows_drop_e2e` で実行する。通常のCI収集とは別に、一時プロファイルの実WebView2でJPEGを初回ドロップし、親フォルダーを選び直さずに左右反転してPNGで上書きする。フォームのアイコンとfavicon.icoの同サイズ画像の画素一致、保存前の元ファイル保持、保存後の旧名の消失・PNGの寸法と画素を照合する。Explorerの操作は対象外とする。
 
 SV-011.1 の `test_live_native_drag_overwrites_source_pixels_without_parent_picker` は、専用一時フォルダーの実画像をCDPでドロップし、`getAsFileSystemHandle` とpermission APIを差し替えずに同じ保存操作を実行する。単一／一括上書きと再読込後の参照保持を確認し、保存後の実ファイルをデコードしてPNG形式・寸法・上下左右の反転画素を照合する。headless shellの書込権限は専用ブラウザーのexperimental flagで付与するため、通常Chromeの権限確認UI、ExplorerのOLE・仮想ファイル、Windowsダイアログ自体は検証対象に含めない。
 

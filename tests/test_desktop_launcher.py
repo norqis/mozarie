@@ -35,7 +35,10 @@ class DesktopLauncherTests(unittest.TestCase):
             sdk.writestr("lib/net462/Microsoft.Web.WebView2.WinForms.dll", b"forms")
             sdk.writestr("runtimes/win-x64/native/WebView2Loader.dll", b"loader")
             sdk.writestr("../extra.dll", b"extra")
-        self.download.return_value = io.BytesIO(package.getvalue())
+        self.download.side_effect = lambda *args, **kwargs: io.BytesIO(package.getvalue())
+        icon = self.root / "favicon.ico"
+        icon.write_bytes((Path(__file__).parents[1] / "static/favicon.ico").read_bytes())
+        self.enterContext(patch.object(desktop, "_ICON", icon))
         self.enterContext(patch.object(desktop, "_SHA256", hashlib.sha256(package.getvalue()).hexdigest()))
 
         def compile_or_launch(command, *, cwd, check):
@@ -43,6 +46,7 @@ class DesktopLauncherTests(unittest.TestCase):
             if command[0] == self.compiler:
                 self.assertIn("/platform:x64", command)
                 self.assertIn("/out:Mozarie.exe", command)
+                self.assertIn("/win32icon:" + str(icon), command)
                 (cwd / "Mozarie.exe").touch()
             else:
                 self.assertEqual(command, [cwd / "Mozarie.exe", self.url, self.root / "Mozarie/WebView2"])
@@ -55,6 +59,13 @@ class DesktopLauncherTests(unittest.TestCase):
         server._open_ui(self.url)
         self.download.assert_called_once()
         self.assertEqual(self.run.call_count, 3)
+        self.browser.assert_not_called()
+
+        first_exe = self.run.call_args.args[0][0]
+        icon.write_bytes(b"updated icon")
+        server._open_ui(self.url)
+        self.assertNotEqual(self.run.call_args.args[0][0], first_exe)
+        self.assertEqual(self.download.call_count, 2)
         self.browser.assert_not_called()
 
         self.run.side_effect = subprocess.CalledProcessError(1, "Mozarie.exe")
