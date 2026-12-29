@@ -392,8 +392,8 @@ function forgetPendingSave(token) {
   } catch {}
 }
 
-async function acknowledgePendingBrowserSave(token) {
-  try { await finishPendingBrowserOverwrite(token); }
+async function acknowledgePendingBrowserSave(token, overwrite) {
+  try { await finishPendingBrowserOverwrite(token, overwrite); }
   catch (error) { error.saveState = "committed"; throw error; }
   try { const result = await api("/api/save/ack", { method: "POST", body: JSON.stringify({ saveToken: token }), resyncOnStale: false }); if (result?.acknowledged === true) { forgetPendingSave(token); return true; } return false; }
   catch { return false; }
@@ -439,8 +439,9 @@ function sourceFileMatches(file, mtimeMs, sizeBytes) {
   return Math.round(file.lastModified) === mtimeMs && file.size === sizeBytes;
 }
 
-async function finishPendingBrowserOverwrite(saveToken) {
-  const pending = await pendingBrowserOverwrite(saveToken);
+async function finishPendingBrowserOverwrite(saveToken, overwrite) {
+  // Keep live WebView2 grants through cleanup. Recovery still reads the durable journal.
+  const pending = overwrite ?? await pendingBrowserOverwrite(saveToken);
   if (!pending) return;
   if (pending.targetName) {
     const access = pending.access;
@@ -696,7 +697,7 @@ async function startSingleSave(event) {
       if (sourceAction === "deleted" && cleanupProjectId) cleanupIntent = await rememberProjectImageSourceCleanup(cleanupProjectId, save.imageId);
       if (sourceAction === "deleted") updatePendingSaveAction(saveToken, "deleted");
       commitStarted = true;
-      committed = await commitBrowserSaveWithRetry({ imageId: save.imageId, candidateRevision: entry.candidateRevision, saveToken, sourceAction, ...(sourceAction === "overwrite" && access?.fileHandle ? sourceCommitMetadata(sourceRename?.replacement || access) : {}) });
+      committed = await commitBrowserSaveWithRetry({ imageId: save.imageId, candidateRevision: entry.candidateRevision, saveToken, sourceAction, ...(sourceAction === "overwrite" && access?.fileHandle ? sourceCommitMetadata(sourceRename?.replacement || access) : {}) }, sourceRename?.overwrite);
       if (sourceAction === "overwrite") await publishCommittedCatalogImages(committed, save.imageId, removeSaved && !committed.stale);
       if (committed.sourceDeletePending) browserSourceDelete = { deleted: false, retryable: false };
       if (copying && committed.outputPath) output = committed.outputPath;
@@ -707,7 +708,7 @@ async function startSingleSave(event) {
     catch (error) {
       const reconcile = !commitStarted || isDefinitiveCommitRejection(error) || error.saveState === "pending";
       if (reconcile) {
-        await cancelBrowserSave(entry, saveToken);
+        await cancelBrowserSave(entry, saveToken, sourceRename?.overwrite);
       }
       throw error;
     } finally {
@@ -1027,6 +1028,9 @@ function sourceNeedsParent(image, access, mode, deleteOriginal, format) {
   return Boolean(access?.fileHandle) && ((mode === "overwrite" && renamedSourceFileName(image, access, format)) || (mode === "copy" && deleteOriginal));
 }
 
+// Keep the last verified folder in this tab even after removing the saved image.
+let lastSaveSourceRoot = null;
+
 function beginSaveSourcePreparation(imageIds, mode, deleteOriginal, format = "original", filenames = null) {
   const prepared = new Map();
   const imagesById = new Map(state.images.map((image) => [image.id, filenames?.get(image.id) ? { ...image, editedFilename: filenames.get(image.id) } : image]));
@@ -1035,12 +1039,29 @@ function beginSaveSourcePreparation(imageIds, mode, deleteOriginal, format = "or
     try { return Promise.resolve(request()).then((value) => ({ value }), failed); }
     catch (error) { return Promise.resolve(failed(error)); }
   };
-  const needsPicker = imageIds.some((imageId) => {
-    const image = imagesById.get(imageId); const access = sourceAccessFor(imageId);
-    return sourceNeedsParent(image, access, mode, deleteOriginal, format) && !access?.parentHandle;
-  });
-  const sharedPicker = needsPicker && typeof window.showDirectoryPicker === "function"
-    ? settle(() => window.showDirectoryPicker({ mode: "readwrite", id: "mozarie-source-parent" }), "pick_source_parent") : null;
+  let roots, sharedPicker;
+  const sourceParent = async (fileHandle, item) => {
+    if (!roots) {
+      const known = new Set([lastSaveSourceRoot]);
+      for (const access of state.sourceAccess.values()) known.add(access.rootHandle || access.parentHandle);
+      roots = [...known].filter((root) => root?.resolve).map((root) => ({ root }));
+    }
+    for (const candidate of roots) {
+      const { root } = candidate;
+      candidate.permission ??= settle(() => querySavePermission(root, { mode: "readwrite" }, false));
+      if ((await candidate.permission).value !== "granted") continue;
+      try {
+        const path = await root.resolve(fileHandle);
+        if (path?.length) {
+          item.parentPermission = item.filePermission = candidate.permission;
+          return { root, path };
+        }
+      } catch { /* A previously granted folder may no longer be available. */ }
+    }
+    if (!window.showDirectoryPicker) throw codedError("source_action_unavailable");
+    sharedPicker ??= window.showDirectoryPicker({ mode: "readwrite", startIn: fileHandle });
+    return { root: await sharedPicker };
+  };
   const permissions = new Map();
   for (const imageId of imageIds) {
     const image = imagesById.get(imageId);
@@ -1049,7 +1070,7 @@ function beginSaveSourcePreparation(imageIds, mode, deleteOriginal, format = "or
     const write = mode === "overwrite" || deleteOriginal;
     const needsParent = sourceNeedsParent(image, access, mode, deleteOriginal, format);
     const item = {};
-    if (needsParent && !access.parentHandle) item.parentPicker = sharedPicker;
+    if (needsParent && !access.parentHandle) item.parentPicker = settle(() => sourceParent(access.fileHandle, item), "pick_source_parent");
     else if (write) {
       // Start permission checks in the save gesture, before any rendering or I/O.
       // A directory grant covers its descendants and is shared for this batch.
@@ -1085,12 +1106,11 @@ async function persistBrowserSourceAccess(imageId, access, canonicalImage = null
   await rememberProjectSource(state.project.id, access.fileHandle, imageId, access.rememberedSourceId || access.sourceId, access.clientKey, access.relativePath, access.parentHandle || null);
 }
 
-async function reconnectSaveSourceParent(image, access, pickedParent) {
-  const parentHandle = pickedParent;
+async function reconnectSaveSourceParent(image, access, { root: parentHandle, path }) {
   const canonicalName = String(image?.relativePath || "").split("/").at(-1) || access.fileHandle.name || access.name;
   const candidates = [];
   try {
-    const resolvedPath = await parentHandle.resolve?.(access.fileHandle);
+    const resolvedPath = path || await parentHandle.resolve?.(access.fileHandle);
     if (Array.isArray(resolvedPath) && resolvedPath.length) {
       let resolvedParent = parentHandle;
       for (const part of resolvedPath.slice(0, -1)) resolvedParent = await resolvedParent.getDirectoryHandle(part);
@@ -1114,7 +1134,8 @@ async function reconnectSaveSourceParent(image, access, pickedParent) {
   const file = await matched.fileHandle.getFile();
   if (access.size != null && (file.size !== access.size || Math.round(file.lastModified) !== Math.round(access.lastModified))) throw codedError("stale_asset");
   access.parentHandle = matched.parentHandle;
-  access.rootHandle = pickedParent;
+  access.rootHandle = parentHandle;
+  lastSaveSourceRoot = parentHandle;
   access.fileHandle = matched.fileHandle;
   access.name = file.name;
   await persistBrowserSourceAccess(image.id, access);
@@ -1195,13 +1216,14 @@ async function writeFormattedSourceHandle(access, image, format, response, saveT
   const replacement = { ...access, fileHandle: targetHandle, name: targetName, relativePath };
   const pendingProjectId = access.sourceKind === "browser-files" ? state.project?.id : null;
   await writeSourceHandle(replacement, response);
-  await browserOverwriteStore(saveToken, { ...overwrite, written: sourceCommitMetadata(replacement) });
+  overwrite.written = sourceCommitMetadata(replacement);
+  await browserOverwriteStore(saveToken, overwrite);
   if (pendingProjectId) {
     replacement.clientKey ||= newClientKey();
     // Retain both handles until the server decides which relative path won.
     await rememberProjectSource(pendingProjectId, targetHandle, null, replacement.rememberedSourceId || replacement.sourceId, replacement.clientKey, relativePath, replacement.parentHandle);
   }
-  return { previousName: access.fileHandle.name || access.name, replacement, pendingProjectId };
+  return { previousName: access.fileHandle.name || access.name, replacement, pendingProjectId, overwrite };
 }
 
 function sourceCommitMetadata(access) {
@@ -1592,7 +1614,7 @@ async function runBrowserSave(imageIds, suffix, deleteOriginal, mode = "copy", r
               sourceAction = "keep";
             }
             commitStarted = true;
-            const committed = await commitBrowserSaveWithRetry({ imageId: entry.imageId, candidateRevision: entry.candidateRevision, deleteOriginal: inputs.deleteOriginal, sourceAction, saveToken, ...sourceCommitMetadata(sourceRename?.replacement || access) });
+            const committed = await commitBrowserSaveWithRetry({ imageId: entry.imageId, candidateRevision: entry.candidateRevision, deleteOriginal: inputs.deleteOriginal, sourceAction, saveToken, ...sourceCommitMetadata(sourceRename?.replacement || access) }, sourceRename?.overwrite);
             if (sourceAction === "overwrite") {
               save.needsCatalogReconcile = true;
               if (state.currentId === entry.imageId) save.reloadCurrent = true;
@@ -1605,7 +1627,7 @@ async function runBrowserSave(imageIds, suffix, deleteOriginal, mode = "copy", r
             return finishBrowserSaveEntry(committed, entry, save, sourceAction, noEffect);
           } catch (error) {
             const reconcile = !commitStarted || isDefinitiveCommitRejection(error) || error.saveState === "pending";
-            if (reconcile) await cancelBrowserSave(entry, saveToken);
+            if (reconcile) await cancelBrowserSave(entry, saveToken, sourceRename?.overwrite);
             throw error;
           } finally { sourceSnapshot = null; sourceRename = null; } });
         } else if (sourceImage?.sourceKind === "filesystem") {
@@ -1734,14 +1756,14 @@ async function runBrowserSave(imageIds, suffix, deleteOriginal, mode = "copy", r
   }
 }
 
-async function commitBrowserSaveWithRetry(payload) {
+async function commitBrowserSaveWithRetry(payload, overwrite) {
   updatePendingSaveAction(payload.saveToken, payload.sourceAction || "keep");
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (attempt) await new Promise((resolve) => setTimeout(resolve, 150));
     try {
       const committed = await api("/api/save/commit", { method: "POST", body: JSON.stringify(payload) });
       if (committed?.sourceAction) updatePendingSaveAction(payload.saveToken, committed.sourceAction);
-      await acknowledgePendingBrowserSave(payload.saveToken);
+      await acknowledgePendingBrowserSave(payload.saveToken, overwrite);
       return committed;
     } catch (error) {
       if (error.saveState === "committed") throw error;
@@ -1753,7 +1775,7 @@ async function commitBrowserSaveWithRetry(payload) {
         if (!retryable) throw error;
         const status = await api("/api/save/status", { method: "POST", body: JSON.stringify(payload) }).catch(() => ({ state: "unknown" }));
         if (status.state === "committed") {
-          await acknowledgePendingBrowserSave(payload.saveToken); return status;
+          await acknowledgePendingBrowserSave(payload.saveToken, overwrite); return status;
         }
         error.saveState = status.state || "unknown";
         throw error;
@@ -1762,13 +1784,13 @@ async function commitBrowserSaveWithRetry(payload) {
   }
 }
 
-async function cancelBrowserSave(entry, saveToken) {
+async function cancelBrowserSave(entry, saveToken, liveOverwrite) {
   const result = await api("/api/save/cancel", { method: "POST", body: JSON.stringify({
     imageId: entry.imageId, candidateRevision: entry.candidateRevision, saveToken,
   }) }).catch(() => null);
-  if (result?.state === "committed") return acknowledgePendingBrowserSave(saveToken);
+  if (result?.state === "committed") return acknowledgePendingBrowserSave(saveToken, liveOverwrite);
   if (result && ["cancelled", "unknown", "cleanup_pending"].includes(result.state)) {
-    const overwrite = await pendingBrowserOverwrite(saveToken);
+    const overwrite = liveOverwrite ?? await pendingBrowserOverwrite(saveToken);
     if (overwrite) await restorePendingBrowserOverwrite(saveToken, overwrite);
     if (result.state !== "cleanup_pending") { forgetPendingSave(saveToken); return true; }
   }

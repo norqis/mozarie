@@ -37,7 +37,6 @@ def _handle_server_error(server: ThreadingHTTPServer, request, client_address) -
 
 
 def _open_browser(url: str) -> None:
-    launch_update = False
     try:
         if not webbrowser.open(url):
             LOGGER.warning("ブラウザを自動で開けませんでした。次のURLを開いてください: %s", url)
@@ -47,8 +46,22 @@ def _open_browser(url: str) -> None:
         LOGGER.exception("ブラウザを自動で開けませんでした。次のURLを開いてください: %s", url)
 
 
-def _schedule_browser_open(url: str) -> threading.Timer:
-    timer = threading.Timer(0.1, _open_browser, args=(url,))
+def _open_ui(url: str, http_server: ThreadingHTTPServer) -> None:
+    if sys.platform == "win32" and os.environ.get("MOZARIE_BROWSER") != "1":
+        try:
+            from mozarie.desktop import launch
+            launch(url)
+        except Exception as exc:
+            LOGGER.warning("WebView2 を利用できないためブラウザで開きます: %s", exc)
+        else:
+            if not getattr(http_server, "mozarie_update_requested", False):
+                http_server.shutdown()
+            return
+    _open_browser(url)
+
+
+def _schedule_browser_open(url: str, http_server: ThreadingHTTPServer) -> threading.Timer:
+    timer = threading.Timer(0.1, _open_ui, args=(url, http_server))
     timer.daemon = True
     timer.start()
     return timer
@@ -65,6 +78,7 @@ def _startup_state(state_module):  # type: ignore[no-untyped-def]
 
 def main() -> None:
     LOGGER.setLevel(logging.INFO)
+    handoff = os.environ.get("MOZARIE_DESKTOP_HANDOFF")
     parser = argparse.ArgumentParser(description="Run Mozarie locally.")
     parser.add_argument("--port", type=int, default=None, help="Override the saved local port for this start only.")
     parser.add_argument("--recreate-workspace", action="store_true", help="Explicitly discard incompatible local project data before starting.")
@@ -94,10 +108,14 @@ def main() -> None:
                 raise SystemExit(1) from None
             url = f"http://127.0.0.1:{port}"
             LOGGER.info("Mozarieを起動しました: %s", url)
-            if state is None or state.settings["general"]["open_browser"]:
-                _schedule_browser_open(url)
             try:
-                http_server.serve_forever()
+                if handoff:
+                    from mozarie.desktop import serve_desktop
+                    serve_desktop(url, http_server)
+                else:
+                    if state is None or state.settings["general"]["open_browser"]:
+                        _schedule_browser_open(url, http_server)
+                    http_server.serve_forever()
             except KeyboardInterrupt:
                 pass
             finally:
@@ -120,6 +138,9 @@ def main() -> None:
         import subprocess
         temporary = http_server.mozarie_update_workspace
         try:
+            if handoff:
+                Path(handoff).write_text(f"{http_server.mozarie_update_source}\n{temporary}\n", encoding="utf-8")
+                raise SystemExit(10)
             environment = os.environ.copy()
             environment.update({
                 "MOZARIE_UPDATE_SOURCE": str(http_server.mozarie_update_source),

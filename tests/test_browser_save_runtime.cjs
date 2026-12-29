@@ -362,6 +362,33 @@ function permissionSourceFixture(t, { root = false, parent = false, permission =
   return { runtime, images, handles, rootHandle, parentHandle, prepare };
 }
 
+async function runMixedDroppedFolderCase(t) {
+  for (const permission of ["granted", "denied"]) {
+    const { runtime, images, prepare } = permissionSourceFixture(t, { permission: "granted", count: 3 });
+    const access = images.map(({ id }) => runtime.state.sourceAccess.get(id));
+    const files = access.map((item) => item.fileHandle);
+    for (const file of files) file.isSameEntry = async (other) => file === other;
+    const directory = (members) => ({
+      queryPermission: t.mock.fn(async () => "granted"),
+      resolve: t.mock.fn(async (file) => members.includes(file) ? [file.name] : null),
+      async getFileHandle(name) { return members.find((file) => file.name === name); },
+    });
+    const known = directory([files[0]]);
+    known.queryPermission = t.mock.fn(async () => permission);
+    runtime.state.sourceAccess.set("open-folder-image", { rootHandle: known });
+    const picked = directory(permission === "granted" ? files.slice(1) : files);
+    runtime.window.showDirectoryPicker = t.mock.fn(async () => picked);
+    await prepare("overwrite", false, "jpg");
+    const calls = runtime.window.showDirectoryPicker.mock.calls;
+    assert.equal(calls.length, 1);
+    assert.ok(picked.resolve.mock.calls.some((call) => call.arguments[0] === calls[0].arguments[0].startIn));
+    assert.equal(known.queryPermission.mock.callCount(), 1);
+    if (permission === "denied") assert.equal(known.resolve.mock.callCount(), 0);
+    assert.equal(access[0].parentHandle, permission === "granted" ? known : picked);
+    assert.ok(access.slice(1).every((item) => item.parentHandle === picked));
+  }
+}
+
 async function runSharedDirectorySavePermissionCase(t) {
   for (const kind of ["root", "parent"]) {
     const fixture = permissionSourceFixture(t, { [kind]: true, parent: true });
@@ -1586,6 +1613,35 @@ function configureFormattedOverwrite(runtime, fixture, sourceName, format) {
   return { image, access };
 }
 
+nodeTest("live format conversion finalizes with the dropped grant without reopening the overwrite journal", async (t) => {
+  const fixture = formattedSourceFixture();
+  let payload;
+  const runtime = createRuntime({ commit: ({ options }) => {
+    payload = JSON.parse(options.body);
+    return jsonResponse({ cleared: true, stale: false, images: [] });
+  } });
+  const db = await new Promise((resolve) => {
+    const request = runtime.window.indexedDB.open();
+    request.onsuccess = () => resolve(request.result);
+  });
+  const transaction = db.transaction;
+  const operations = [];
+  t.mock.method(db, "transaction", (name, mode) => {
+    if (payload && name === "sourceOverwrites") {
+      operations.push(mode);
+      if (mode === "readonly") throw new Error("WebView2 grant unavailable after clone");
+    }
+    return transaction(name, mode);
+  });
+  configureFormattedOverwrite(runtime, fixture, "source.png", "jpg");
+  await runtime.runBrowserSave(["image-1"], "", false, "overwrite");
+  assert.ok(operations.includes("readwrite"));
+  assert.ok(!operations.includes("readonly"));
+  assert.equal("overwrite" in payload, false);
+  assert.deepEqual([...fixture.files.keys()], ["source.jpg"]);
+  assert.ok(runtime.requests.some(({ path }) => path === "/api/save/ack"));
+});
+
 async function runFormattedHandleWriteFailureCase() {
   const fixture = formattedSourceFixture({ failWrite: true });
   const runtime = createRuntime({ commit: () => jsonResponse({ cleared: true, stale: false, images: [] }) });
@@ -2120,6 +2176,7 @@ nodeTest("browser save runtime contracts", async (t) => {
   await t.test("denied revoked and inactive save grants preserve source and output", runDeniedSavePermissionCase);
   await t.test("output directory picker preserves absolute path and cancellation", runOutputDirectoryPermissionCases);
   await t.test("browser source preflight rejects cancel denial mismatch and changes", runBrowserSourcePreflightFailureCases);
+  await t.test("mixed dropped files share a single picker only for unresolved folders", runMixedDroppedFolderCase);
   await t.test("parentless browser source preparation preserves edited metadata", runParentlessBrowserSourcePreparationCase);
   await t.test("single copy preserves editor state", runSingleCopyKeepsEditorStateCase);
   await t.test("single save preserves review and draft state", runSingleSaveKeepsReviewAndDraftCase);

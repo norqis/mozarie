@@ -143,7 +143,7 @@ def _probe_onnx(
         [input_value],
         [output_value],
     )
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=8)
     options = ort.SessionOptions()
     if profile == "directml":
         options.enable_mem_pattern = False

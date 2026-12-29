@@ -181,10 +181,70 @@ test("direct editor boundary and gesture observations", { timeout: 150000 }, asy
       assert.deepEqual(await page.evaluate(() => { flushMaskComposition(); return { detectCalls: window.__autoUndoRun.detectCalls, jobCalls: window.__autoUndoRun.jobCalls, undoCalls: window.__autoUndoRun.undoCalls, candidates: state.candidates.length, alpha: combinedCtx.getImageData(60, 60, 1, 1).data[3], currentId: state.currentId, error: document.querySelector("#errorDialog")?.open }; }), { detectCalls: 1, jobCalls: 1, undoCalls: 1, candidates: 0, alpha: 0, currentId: "sample", error: false });
     });
 
-    await t.test("ED-025.1 outside-image pointer input adds no mask candidate or history", async () => {
-      await setup(page, fixture.url); const before = await layerSnapshot(page); await page.locator("#brushTool").click();
-      await page.evaluate(() => { const rect = canvas.getBoundingClientRect(); canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 71, button: 0, buttons: 1, clientX: rect.left - 20, clientY: rect.top - 20 })); canvas.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 71, button: 0, buttons: 0, clientX: rect.left - 20, clientY: rect.top - 20 })); });
-      assert.deepEqual(await layerSnapshot(page), before);
+    async function setupEdgeBrush(selector) {
+      await setup(page, fixture.url, 80);
+      await page.locator("#brushSize").fill("30");
+      await page.locator("#brushSize").dispatchEvent("input");
+      await page.locator(selector).click();
+      await page.evaluate(() => {
+        Object.assign(state.view, { x: 90, y: 170, scale: 2 });
+        if (state.tool === "mosaic_eraser" || state.tool === "exclude_eraser") {
+          const target = state.tool === "mosaic_eraser" ? addCtx : exclusionCtx;
+          target.fillRect(0, 0, 80, 80);
+          resetHistoryToCurrentManualMask(); markMaskDirty(); flushMaskComposition();
+        }
+        renderNow();
+      });
+    }
+
+    await t.test("ED-025.1 outside brush clicks clip the disk without moving its center", async () => {
+      for (const [selector, layer, painted] of [
+        ["#brushTool", "add", 255], ["#eraserTool", "exclusion", 255],
+        ["#mosaicEraserTool", "add", 0], ["#excludeEraserTool", "exclusionErase", 255],
+      ]) {
+        await setupEdgeBrush(selector);
+        const before = await layerSnapshot(page);
+        await clickImage(page, -20, 40);
+        await clickImage(page, -12, -12);
+        assert.deepEqual(await layerSnapshot(page), before, selector + " misses create no history or changes");
+        await clickImage(page, -10, 40);
+        assert.equal(await layerAlpha(page, layer, 1, 40), painted, selector + " paints the overlapping cap");
+        assert.equal(await layerAlpha(page, layer, 8, 40), 255 - painted, selector + " leaves deeper pixels alone");
+        assert.equal((await layerSnapshot(page)).historyIndex, 1);
+      }
+    });
+
+    await t.test("ED-025.1 off-image drags preserve edge geometry through undo and redo", async () => {
+      await setupEdgeBrush("#brushTool");
+      await clickImage(page, -9, -9);
+      assert.equal(await layerAlpha(page, "add", 0, 0), 255);
+      assert.equal(await layerAlpha(page, "add", 7, 0), 0);
+      const before = await layerSnapshot(page);
+      await drag(page, [{ x: -10, y: 20 }, { x: -10, y: 60 }, { x: 90, y: 60 }]);
+      assert.equal(await layerAlpha(page, "add", 1, 35), 255);
+      assert.equal(await layerAlpha(page, "add", 9, 35), 0);
+      assert.equal(await layerAlpha(page, "add", 40, 60), 255);
+      const after = await layerSnapshot(page);
+      await page.locator("#undoButton").click(); await page.waitForFunction(() => state.historyIndex === 1);
+      assert.equal((await layerSnapshot(page)).add, before.add);
+      await page.locator("#redoButton").click(); await page.waitForFunction(() => state.historyIndex === 2);
+      assert.deepEqual(await layerSnapshot(page), after);
+    });
+
+    await t.test("ED-025.1 zoomed flipped comparison clips outside exclusion on the correct edge", async () => {
+      await setupEdgeBrush("#eraserTool");
+      await page.evaluate(() => {
+        state.displayMode = "compare"; state.compareSplit = 0.5; currentRecord().flipH = true;
+        renderNow();
+      });
+      const right = await page.evaluate(() => {
+        const rect = canvas.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2 + 70, y: rect.top + 250 };
+      });
+      await page.mouse.click(right.x, right.y);
+      assert.equal(await layerAlpha(page, "exclusion", 78, 40), 255);
+      assert.equal(await layerAlpha(page, "exclusion", 71, 40), 0);
+      assert.equal(await layerAlpha(page, "exclusion", 1, 40), 0);
     });
 
     await t.test("ED-027.1 active drag blocks image switching and drawing into another image", async () => {

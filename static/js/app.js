@@ -76,6 +76,7 @@ let sameSourceCurrentSourceId = null;
 let sameSourceDirectoryProjectId = null;
 let sameSourceBusy = false;
 let projectDeleteId = "";
+let pendingProjectDelete = null;
 let projectListProjects = new Map();
 let projectExportBusy = new Set();
 let projectListSort = { key: "updated", direction: "desc" };
@@ -645,10 +646,104 @@ async function resumeCurrentProject() {
   finally { endProjectOperation(); }
 }
 
+function renderProjectDeleteChoice() {
+  const remove = $("#projectDeleteImages").checked;
+  $("#projectKeepOriginals").hidden = remove;
+  $("#projectRemoveOriginals").hidden = !remove;
+  $("#projectDeleteConfirm").textContent = t(remove ? "project.deleteWithImages" : "project.deleteConfirm");
+}
+
+async function deleteProjectBrowserImages(projectId, manifest) {
+  const images = manifest.images.filter((image) => image.sourceKind !== "filesystem");
+  if (!images.length) return [];
+  const remembered = canonicalRememberedProjectSources(await rememberedProjectSources(projectId), manifest.sources, images);
+  const files = new Map(remembered.files.map((row) => [`${row.sourceId}\0${row.relativePath}`, row]));
+  const roots = new Map(remembered.directories.map((row) => [row.sourceId, row.handle]));
+  const parents = new Map();
+  const ready = [];
+  // Check the entire set before removing anything. Recheck each file at removal.
+  for (const image of images) {
+    const parts = image.relativePath.split("/");
+    const entry = { name: parts.pop() };
+    try {
+      if (image.sourceKind === "browser-directory") {
+        const key = `${image.sourceId}\0${parts.join("/")}`;
+        if (!parents.has(key)) {
+          let parent = roots.get(image.sourceId);
+          if (!parent) throw codedError("source_action_unavailable");
+          if (parts.length && !await requestProjectSourcePermission(parent, "readwrite")) throw codedError("source_permission_denied");
+          for (const part of parts) parent = await parent.getDirectoryHandle(part);
+          parents.set(key, parent);
+        }
+        entry.parentHandle = parents.get(key);
+      } else {
+        const row = files.get(`${image.sourceId}\0${image.relativePath}`);
+        const live = state.project?.id === projectId ? sourceAccessFor(image.id) : null;
+        entry.fileHandle = live?.fileHandle || row?.handle;
+        entry.parentHandle = live?.fileHandle ? live.parentHandle : row?.parentHandle;
+        if (!entry.fileHandle || entry.fileHandle.name !== entry.name) throw codedError("source_action_unavailable");
+      }
+      entry.fileHandle = await checkedBrowserDeleteFile(entry, image, true);
+      ready.push({ entry, image });
+    } catch (error) {
+      if (error.name !== "NotFoundError") throw error;
+    }
+  }
+  for (const { entry, image } of ready) {
+    try { await browserDeleteHandle(entry, image); }
+    catch (error) { if (error.name !== "NotFoundError") throw error; }
+  }
+  return images.map((image) => image.id);
+}
+
+function projectDeleteRequest(action, payload) {
+  return catalogApi(`/api/project/delete-images/${action}`, payload, { method: "POST", resyncOnFailure: false });
+}
+
+async function deleteProjectWithImages(projectId) {
+  pendingProjectDelete ??= { projectId, deleteToken: crypto.randomUUID() };
+  const operation = pendingProjectDelete;
+  try {
+    if (!operation.deletedImageIds) {
+      const manifest = await projectDeleteRequest("prepare", operation);
+      try {
+        operation.deletedImageIds = await deleteProjectBrowserImages(projectId, manifest);
+      } catch (error) {
+        await projectDeleteRequest("cancel", operation);
+        pendingProjectDelete = null;
+        throw typeof error.code === "string" ? error : codedError("source_delete_failed", {}, error);
+      }
+    }
+    await projectDeleteRequest("commit", operation);
+    pendingProjectDelete = null;
+  } catch (error) {
+    // An unanswered request may have succeeded. Keep the token for retry or explicit cancellation.
+    if (Number.isInteger(error.status) && error.status < 500) pendingProjectDelete = null;
+    throw error;
+  }
+}
+
+async function cancelProjectDelete() {
+  if (projectDeleteBusy) return;
+  if (pendingProjectDelete) {
+    projectDeleteBusy = true;
+    try {
+      await projectDeleteRequest("cancel", pendingProjectDelete);
+      pendingProjectDelete = null;
+    } catch (error) { showUserError(error); return; }
+    finally { projectDeleteBusy = false; }
+  }
+  projectDeleteId = "";
+  $("#projectDeleteDialog").close();
+}
+
 function openProjectDeleteDialog(projectId) {
   const project = projectListProjects.get(projectId) || (state.project?.id === projectId ? state.project : null);
   if (!project) return;
   projectDeleteId = projectId;
+  $("#projectDeleteImages").checked = false;
+  $("#projectDeleteImages").disabled = false;
+  renderProjectDeleteChoice();
   $("#projectDeleteConfirm").disabled = false;
   $("#projectDeleteCancel").disabled = false;
   $("#projectDeleteTarget").textContent = `${t("project.deleteSelected")} ${projectTitle(project)}`;
@@ -661,6 +756,8 @@ async function deleteProject(projectId) {
   if (!projectId || projectDeleteBusy || !beginProjectOperation()) return;
   projectDeleteBusy = true;
   let cleanupIntent = null;
+  const deleteImages = $("#projectDeleteImages").checked;
+  $("#projectDeleteImages").disabled = true;
   $("#projectDeleteConfirm").disabled = true;
   $("#projectDeleteCancel").disabled = true;
   try {
@@ -673,7 +770,8 @@ async function deleteProject(projectId) {
       await flushAllWorkspaceMutations();
     }
     cleanupIntent = await rememberProjectSourceCleanup(projectId);
-    await catalogApi(`/api/project/${encodeURIComponent(projectId)}`, {}, { method: "DELETE" });
+    if (deleteImages) await deleteProjectWithImages(projectId);
+    else await catalogApi(`/api/project/${encodeURIComponent(projectId)}`, {}, { method: "DELETE" });
     await forgetProjectSources(projectId);
     if (deletingCurrentProject) {
       resetCatalog([], ""); state.project = null; state.projectReadOnly = false; state.missingNativeSources = []; renderProjectCurrent(); updateActionButtons();
@@ -702,6 +800,7 @@ async function deleteProject(projectId) {
   finally {
     projectDeleteBusy = false;
     if ($("#projectDeleteDialog").open) {
+      $("#projectDeleteImages").disabled = Boolean(pendingProjectDelete);
       $("#projectDeleteConfirm").disabled = false;
       $("#projectDeleteCancel").disabled = false;
     }
@@ -827,8 +926,9 @@ function bindEvents() {
   $("#projectComplete").addEventListener("click", () => { void (async () => { if (state.projectOperationPending || !await confirmAction(t("project.complete"), t("project.completeConfirm")) || !beginProjectOperation()) return; try { await flushAllImageMutations(); await flushAllWorkspaceMutations(); await catalogApi("/api/project/complete", {}, { method: "POST" }); resetCatalog([], ""); state.project = null; state.projectReadOnly = false; state.missingNativeSources = []; $("#projectDialog").close(); } catch (error) { showUserError(error); } finally { endProjectOperation(); } })(); });
   $("#projectNameCancel").addEventListener("click", () => { if (!state.projectOperationPending) $("#projectNameDialog").close(); });
   $("#projectNameDialog").addEventListener("cancel", (event) => { if (state.projectOperationPending) event.preventDefault(); });
-  $("#projectDeleteCancel").addEventListener("click", () => { if (projectDeleteBusy) return; projectDeleteId = ""; $("#projectDeleteDialog").close(); });
-  $("#projectDeleteDialog").addEventListener("cancel", (event) => { if (projectDeleteBusy) event.preventDefault(); });
+  $("#projectDeleteImages").addEventListener("change", renderProjectDeleteChoice);
+  $("#projectDeleteCancel").addEventListener("click", cancelProjectDelete);
+  $("#projectDeleteDialog").addEventListener("cancel", (event) => { event.preventDefault(); void cancelProjectDelete(); });
   $("#projectDeleteConfirm").addEventListener("click", () => { void deleteProject(projectDeleteId); });
   $("#projectNameForm").addEventListener("submit", (event) => { event.preventDefault(); void (async () => {
     if (projectNameMode === "import" && !currentImportProjectSuggestion()) { $("#projectNameDialog").close(); return; }
@@ -931,7 +1031,11 @@ function bindEvents() {
     dialog.addEventListener("pointercancel", () => { backdropPointerId = null; });
   };
   $("#settingsButton").addEventListener("click", () => { void openSettings(); });
-  $("#updateToast").addEventListener("click", () => { void openSettings().then(() => selectSettingsTab("info")); });
+  $("#updateToast").addEventListener("click", () => { void openSettings("info", $("#settingsButton")); });
+  $("#updateToastClose").addEventListener("click", () => {
+    $("#updateToast").hidden = true;
+    focusElement($("#settingsButton"));
+  });
   $("#settingsCloseButton").addEventListener("click", () => $("#settingsDialog").close());
   $("#settingsDialog").addEventListener("cancel", (event) => { event.preventDefault(); $("#settingsDialog").close(); });
   lightDismiss($("#settingsDialog"), () => $("#settingsDialog").close());
@@ -1436,12 +1540,17 @@ function bindEvents() {
     if (manualCanvasInputLocked()) return;
     if (state.projectReadOnly || currentRecord()?.sourceDimensionsChanged) return;
     if (catalogStagingEditsActive() && ["boundary", "polygon", "boundary_brush"].includes(state.tool)) return;
-    const rawPoint = pointFromEvent(event);
-    if (rawPoint.x < 0 || rawPoint.x >= state.currentImage.width || rawPoint.y < 0 || rawPoint.y >= state.currentImage.height) return;
+    const point = pointFromEvent(event);
+    const { width, height } = state.currentImage;
+    if (point.x < 0 || point.x >= width || point.y < 0 || point.y >= height) {
+      if (!["brush", "mosaic_eraser", "eraser", "exclude_eraser"].includes(state.tool)) return;
+      const pixelX = Math.max(0, Math.min(width - 1, Math.floor(point.x))) + 0.5;
+      const pixelY = Math.max(0, Math.min(height - 1, Math.floor(point.y))) + 0.5;
+      if (Math.hypot(point.x - pixelX, point.y - pixelY) > Number($("#brushSize").value) / 2) return;
+    }
     canvas.setPointerCapture(event.pointerId);
     state.gestureDisplaySide = compareEventSide(event);
-    const point = clampPoint(rawPoint);
-    state.drawing = true; state.pointer = point; state.hover = rawPoint; state.hoverDisplaySide = state.gestureDisplaySide;
+    state.drawing = true; state.pointer = point; state.hover = point; state.hoverDisplaySide = state.gestureDisplaySide;
     if (["boundary", "polygon", "boundary_brush"].includes(state.tool)) state.boundaryDisplaySide = state.gestureDisplaySide;
     if (state.tool === "boundary") { state.boundaryStart = point; state.boundaryStartClient = { x: event.clientX, y: event.clientY }; state.boundaryPoint = point; state.boundaryDragging = false; render(); return; }
     if (state.tool === "polygon") {
@@ -1481,7 +1590,7 @@ function bindEvents() {
     state.hover = pointFromEvent(event, rect);
     state.hoverDisplaySide = state.gestureDisplaySide ?? compareEventSide(event);
     if (state.drawing && (event.buttons & 1)) {
-      const point = clampPoint(state.hover);
+      const point = state.activeStroke ? state.hover : clampPoint(state.hover);
       if (state.tool === "boundary") {
         state.boundaryPoint = point;
         state.boundaryDragging ||= boundaryDragStarted(event);
@@ -1610,7 +1719,7 @@ function bindEvents() {
     if (event.target.closest("dialog, [popover], input, textarea, select, label, [contenteditable], a")) return;
     const targetPopover = event.target.closest("button")?.popoverTargetElement;
     if (targetPopover && !targetPopover.matches(":popover-open")) return;
-    if ([...document.querySelectorAll("[popover]:popover-open")].some((popover) => popover !== targetPopover) || !$("#boundaryModeMenu").hidden) return;
+    if ([...document.querySelectorAll("[popover]:popover-open:not(#updateNotification)")].some((popover) => popover !== targetPopover) || !$("#boundaryModeMenu").hidden) return;
     focusCanvas();
   });
   document.addEventListener("pointerdown", (event) => {
@@ -1671,7 +1780,14 @@ async function initialise() {
   await api("/api/projects?sort=updated_desc")
     .then((data) => retryProjectSourceCleanup(new Set((data.projects || []).map((project) => project.id))))
     .catch(() => {});
-  if (document.visibilityState === "visible") setTimeout(() => { void checkForUpdate({ silent: true }); }, 1000);
+  const checkWhenVisible = () => {
+    if (document.visibilityState !== "visible") {
+      document.addEventListener("visibilitychange", checkWhenVisible, { once: true });
+      return;
+    }
+    void checkForUpdate({ silent: true });
+  };
+  setTimeout(checkWhenVisible, 1000);
 }
 
 const appStartup = initialise();

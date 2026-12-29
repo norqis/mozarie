@@ -18,6 +18,7 @@ echo [Mozarie] 64-bit Python 3.11 to 3.14 was not found. Install it, then run se
 exit /b 1
 
 :locked
+if defined MOZARIE_BOOTSTRAP_PYTHON set "PIP_NO_INPUT=1"
 set "PYTHON=%APP_DIR%.venv\Scripts\python.exe"
 set "RUNTIME=%MOZARIE_RUNTIME%"
 if not defined RUNTIME if exist "%APP_DIR%.venv\.mozarie-runtime.json" for /f "usebackq delims=" %%R in (`powershell.exe -NoProfile -Command "try { (Get-Content -Raw -LiteralPath (Join-Path $env:APP_DIR '.venv\.mozarie-runtime.json') | ConvertFrom-Json).profile } catch { exit 1 }"`) do set "RUNTIME=%%R"
@@ -67,6 +68,7 @@ if errorlevel 1 goto :gpu_check_failed
 >"%APP_DIR%.venv\.mozarie-ready" echo ready
 if errorlevel 1 goto :ready_marker_create_failed
 if not exist "%APP_DIR%.venv\.mozarie-ready" goto :ready_marker_create_failed
+if defined MOZARIE_BOOTSTRAP_PYTHON exit /b 0
 echo [Mozarie] Setup complete. Run run.bat.
 pause
 exit /b 0
@@ -75,6 +77,11 @@ exit /b 0
 exit /b 1
 
 :create_venv
+if defined MOZARIE_BOOTSTRAP_PYTHON (
+  "%MOZARIE_BOOTSTRAP_PYTHON%" -m venv "%APP_DIR%.venv"
+  if errorlevel 1 exit /b 1
+  goto :venv_ready
+)
 if /i "%RUNTIME%"=="directml" goto :create_directml_venv
 if /i "%RUNTIME%"=="cpu" goto :create_directml_venv
 for %%V in (3.14-64 3.13-64 3.12-64 3.11-64) do (
@@ -101,72 +108,62 @@ exit /b %ERRORLEVEL%
 
 :pip_upgrade_failed
 echo [Mozarie] pip could not be updated. Check the message above, then run setup.bat again. / pipを更新できませんでした。上のメッセージを確認してから setup.bat を再実行してください。
-pause
-exit /b 1
+goto :setup_failed
 
 :requirements_failed
 echo [Mozarie] Required packages could not be installed. Check the message above, then run setup.bat again. / 必要なパッケージをインストールできませんでした。上のメッセージを確認してから setup.bat を再実行してください。
-pause
-exit /b 1
+goto :setup_failed
 
 :pip_check_failed
 echo [Mozarie] Installed packages are inconsistent. Check the message above, then run setup.bat again. / インストール済みパッケージの整合性を確認できませんでした。上のメッセージを確認してから setup.bat を再実行してください。
-pause
-exit /b 1
+goto :setup_failed
 
 :runtime_validation_failed
 echo [Mozarie] The selected runtime could not be verified. Check the message above, then run setup.bat again. / 選択した実行環境を確認できませんでした。上のメッセージを確認してから setup.bat を再実行してください。
-pause
-exit /b 1
+goto :setup_failed
 
 :gpu_check_failed
 echo [Mozarie] GPU or runtime verification failed. Check the message above, then run setup.bat again. / GPUまたは実行環境の確認に失敗しました。上のメッセージを確認してから setup.bat を再実行してください。
-pause
-exit /b 1
+goto :setup_failed
 
 :ready_marker_remove_failed
 echo [Mozarie] Setup could not clear its ready marker. Check folder access, then run setup.bat again. / セットアップ完了マーカーを削除できませんでした。フォルダへのアクセスを確認してから setup.bat を再実行してください。
-pause
-exit /b 1
+goto :setup_failed
 
 :ready_marker_create_failed
 echo [Mozarie] Setup could not record completion. Check folder access, then run setup.bat again. / セットアップ完了を記録できませんでした。フォルダへのアクセスを確認してから setup.bat を再実行してください。
-pause
-exit /b 1
+goto :setup_failed
 
 :mozarie_running
 echo [Mozarie] Close Mozarie, then run setup.bat again. / Mozarieを終了してから、もう一度 setup.bat を実行してください。
-pause
-exit /b 1
+goto :setup_failed
 
 :running_check_failed
 echo [Mozarie] Mozarie status could not be checked. Check the message above, then run setup.bat again. / Mozarieの起動状態を確認できませんでした。上のメッセージを確認してから setup.bat を再実行してください。
-pause
-exit /b 1
+goto :setup_failed
 
 :missing_python
 echo [Mozarie] 64-bit Python 3.11 to 3.14 was not found. Install it, then run setup.bat again.
-pause
-exit /b 1
+goto :setup_failed
 
 :venv_failed
 echo [Mozarie] Could not create the Python environment. Check the message above, free disk space or folder access, then run setup.bat again. / Python環境を作成できませんでした。上のメッセージを確認し、空き容量またはフォルダへのアクセスを確認してから setup.bat を再実行してください。
-pause
-exit /b 1
+goto :setup_failed
 
 :python_too_old
 if /i "%RUNTIME%"=="cuda" echo [Mozarie] CUDA needs 64-bit Python 3.11 to 3.14. Remove .venv and run setup.bat again.
 if /i not "%RUNTIME%"=="cuda" echo [Mozarie] DirectML and CPU need 64-bit Python 3.11 or 3.12. Remove .venv and run setup.bat again.
-pause
-exit /b 1
+goto :setup_failed
 
 :invalid_runtime
 echo [Mozarie] MOZARIE_RUNTIME must be cuda, directml, or cpu.
-pause
-exit /b 1
+goto :setup_failed
 
 :runtime_mismatch
 echo [Mozarie] The existing .venv uses another or inconsistent runtime. It was not modified.
 echo [Mozarie] Back up or remove .venv, then run setup.bat again.
-pause
+goto :setup_failed
+
+:setup_failed
+if not defined MOZARIE_BOOTSTRAP_PYTHON pause
 exit /b 1

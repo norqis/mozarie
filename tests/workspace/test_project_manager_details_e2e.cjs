@@ -237,3 +237,92 @@ test("all-image detection opens before preparation and cancelled frame callbacks
     assert.ok((await page.locator("#detectPreparationStatus").textContent()).length > 0);
   });
 });
+
+test("project deletion removes only opted-in original files after approval and retains handles for retry", { timeout: 60000 }, async () => {
+  await withPage(async (page, fixture) => {
+    const project = { id: "opt-in", name: "削除テスト", status: "completed", imageCount: 3 };
+    const sources = [{ id: "folder", identity: "browser:remembered", kind: "browser-directory" }, { id: "single", kind: "browser-files" }];
+    await page.route("**/api/projects?*", (route) => route.fulfill({ json: { projects: [project] } }));
+    await page.route("**/api/project/detail?*", (route) => route.fulfill({ json: { project, sources } }));
+    await page.goto(fixture.url, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => state.settings && state.images.length === 2);
+    const images = await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      const nested = await root.getDirectoryHandle("nested", { create: true });
+      const make = async (parent, name) => {
+        const handle = await parent.getFileHandle(name, { create: true });
+        const writer = await handle.createWritable();
+        await writer.write("image"); await writer.close();
+        return handle;
+      };
+      const a = await make(nested, "a.png");
+      const b = await make(root, "b.png");
+      await make(nested, "not-registered.png");
+      await rememberProjectSource("opt-in", root, null, "remembered");
+      await rememberProjectSource("opt-in", b, "b", "single", null, "b.png");
+      const image = async (handle, id, sourceId, sourceKind, relativePath) => {
+        const file = await handle.getFile();
+        return { id, sourceId, sourceKind, relativePath, sizeBytes: file.size, mtimeNs: file.lastModified * 1000000 };
+      };
+      return [await image(a, "a", "folder", "browser-directory", "nested/a.png"),
+        await image(b, "b", "single", "browser-files", "b.png"), { id: "native", sourceKind: "filesystem" }];
+    });
+    const inspect = () => page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      const nested = await root.getDirectoryHandle("nested");
+      const handles = await rememberedProjectSources("opt-in");
+      return { root: (await Array.fromAsync(root.keys())).sort(), nested: (await Array.fromAsync(nested.keys())).sort(),
+        handles: handles.files.length + handles.directories.length };
+    });
+    const original = await inspect();
+    const requests = [];
+    let failure = "busy";
+    await page.route("**/api/project/delete-images/*", async (route) => {
+      const action = route.request().url().split("/").pop();
+      requests.push({ action, ...route.request().postDataJSON() });
+      if (action === "prepare") {
+        if (failure === "busy") return route.fulfill({ status: 409, json: { error_code: "busy" } });
+        const manifest = structuredClone(images);
+        if (failure === "stale") manifest[1].sizeBytes++;
+        return route.fulfill({ json: { images: manifest, sources } });
+      }
+      if (action === "commit" && failure === "lost") return route.fulfill({ status: 503, json: { error_code: "internal_error" } });
+      await route.fulfill({ json: { deleted: action === "commit" } });
+    });
+    await page.locator("#projectButton").click(); await page.locator("#projectOpenList").click();
+    await page.locator('#projectListBody [data-project-action="open"]').click();
+    await page.locator("#projectDetailDelete").click();
+    assert.equal(await page.evaluate(() => document.activeElement.id), "projectDeleteCancel");
+    const choice = page.getByRole("checkbox", { name: "画像データも削除する" });
+    const confirm = page.locator("#projectDeleteConfirm");
+    assert.equal(await choice.isChecked(), false);
+    assert.equal(await page.locator("#projectKeepOriginals").isVisible(), true);
+    await choice.check();
+    assert.equal(await page.locator("#projectKeepOriginals").isVisible(), false);
+    assert.match(await page.locator("#projectRemoveOriginals").innerText(), /非表示.*ディスク.*他のプロジェクト/);
+    assert.equal(await confirm.innerText(), "プロジェクトと元画像を削除");
+    await page.locator("#projectDeleteCancel").click();
+    await page.locator("#projectDetailDelete").click();
+    assert.equal(await choice.isChecked(), false);
+    assert.equal(await confirm.innerText(), "プロジェクトを削除");
+    assert.deepEqual(requests, []);
+    await choice.check();
+    for (failure of ["busy", "stale", "lost"]) {
+      await confirm.click();
+      await page.locator("#errorDialogClose").click();
+      assert.equal(await choice.isDisabled(), failure === "lost");
+      if (failure !== "lost") assert.deepEqual(await inspect(), original);
+    }
+    assert.deepEqual(await inspect(), { root: ["nested"], nested: ["not-registered.png"], handles: 2 });
+    failure = "";
+    await confirm.click();
+    await page.locator("#projectListEmpty").waitFor({ state: "visible" });
+    assert.deepEqual(requests.map((entry) => entry.action), ["prepare", "prepare", "cancel", "prepare", "commit", "commit"]);
+    assert.ok(requests.every((entry) => entry.projectId === project.id));
+    assert.equal(requests[1].deleteToken, requests[2].deleteToken);
+    assert.equal(requests[3].deleteToken, requests[4].deleteToken);
+    assert.deepEqual(requests[4].deletedImageIds, ["a", "b"]);
+    assert.deepEqual(requests[4], requests[5]);
+    assert.deepEqual(await inspect(), { root: ["nested"], nested: ["not-registered.png"], handles: 0 });
+  });
+});

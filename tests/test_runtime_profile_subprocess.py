@@ -46,6 +46,64 @@ class RuntimeProfileSubprocessTests(unittest.TestCase):
                         self.assertEqual(result.stdout.strip(), profile)
                         self.assertEqual(json.loads(marker.read_text(encoding="utf-8"))["profile"], profile)
 
+    def test_app_setup_retries_failed_gpu_setup_and_preserves_existing_environment(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "日本語 & test"
+            package = app / "mozarie"
+            package.mkdir(parents=True)
+            for name in ("setup.bat", "updater.py"):
+                shutil.copy2(root / name, app)
+            shutil.copy2(root / "mozarie/runtime_profile.py", package / "profile.py")
+            # Run real cmd, Python, venv and runtime preflight. No network or hardware.
+            (app / "venv.py").write_text(
+                "import runpy, sys\n"
+                "sys.path.pop(0)\n"
+                "sys.argv.insert(1, '--without-pip')\n"
+                "runpy.run_module('venv', run_name='__main__')\n", encoding="utf-8",
+            )
+            (app / "pip.py").write_text(
+                "import os\nassert os.environ['PIP_NO_INPUT'] == '1'\n", encoding="utf-8",
+            )
+            # Supply the external GPU validation result at its CLI boundary.
+            (package / "runtime_profile.py").write_text(
+                "from . import profile\n"
+                "profile.validate = lambda name, device: {'schema': 1, 'profile': name}\n"
+                "raise SystemExit(profile.main())\n", encoding="utf-8",
+            )
+            (app / "setup_gpu_check.py").write_text(
+                "import os\nraise SystemExit(int(os.environ['GPU_RESULT']))\n", encoding="utf-8",
+            )
+            python = subprocess_python()
+            venv = app / ".venv"
+            ready = venv / ".mozarie-ready"
+
+            def setup(gpu_result: int) -> int:
+                result = subprocess.run(
+                    [python, "-X", "utf8", "updater.py", "--run-setup-locked"], cwd=app,
+                    env=os.environ | {"MOZARIE_BOOTSTRAP_PYTHON": python, "MOZARIE_RUNTIME": "cuda",
+                                      "GPU_RESULT": str(gpu_result), "PATH": os.environ["SystemRoot"] + r"\System32"},
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    creationflags=subprocess.CREATE_NO_WINDOW, timeout=30,
+                )
+                output = result.stdout + result.stderr
+                self.assertIn("[5/5]", output)
+                if gpu_result:
+                    self.assertIn("GPU or runtime verification failed", output)
+                self.assertNotIn("Run run.bat", output)
+                self.assertNotIn("Press any key", output)
+                return result.returncode
+
+            self.assertNotEqual(setup(1), 0)
+            self.assertFalse(venv.exists())
+            self.assertEqual(setup(0), 0)
+            self.assertTrue(ready.is_file())
+            marker = venv / ".mozarie-runtime.json"
+            self.assertEqual(json.loads(marker.read_text(encoding="utf-8"))["profile"], "cuda")
+            self.assertNotEqual(setup(1), 0)
+            self.assertTrue(marker.is_file())
+            self.assertFalse(ready.exists())
+
     def test_module_execution_avoids_the_app_http_module_shadow(self) -> None:
         """The batch/updater form must keep stdlib http ahead of mozarie/http.py."""
         source_root = Path(__file__).resolve().parents[1]

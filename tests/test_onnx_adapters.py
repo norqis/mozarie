@@ -34,6 +34,19 @@ def join_threads(*threads: threading.Thread) -> None:
 
 
 class OnnxAdapterTests(unittest.TestCase):
+    def test_setup_and_runtime_probes_use_compatible_onnx_ir(self) -> None:
+        import onnx
+        import onnxruntime as ort
+        from mozarie.runtime_profile import _probe_onnx
+
+        with patch.object(ort, "InferenceSession", wraps=ort.InferenceSession) as sessions:
+            self.assertEqual(_probe_onnx(ort, onnx, np, "cpu", 0), "CPUExecutionProvider")
+            self.assertEqual(diagnose_runtime("cpu"), ("CPUExecutionProvider",))
+        self.assertEqual(sessions.call_count, 2)
+        for call in sessions.call_args_list:
+            model = onnx.load_from_string(call.args[0])
+            self.assertEqual((model.ir_version, model.opset_import[0].version), (8, 17))
+
     def test_cpu_provider_contract_does_not_depend_on_gpu_runtime(self) -> None:
         self.assertEqual(available_providers("cpu"), ["CPUExecutionProvider"])
 

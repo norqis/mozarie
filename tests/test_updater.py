@@ -506,13 +506,22 @@ class UpdaterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             archive = root / "mozarie.zip"
+            windows = root / "mozarie-windows.zip"
             subprocess.run(
-                [sys.executable, str(repository / "scripts" / "build-release.py"), "HEAD", str(archive)],
+                [sys.executable, str(repository / "scripts" / "build-release.py"), "HEAD", str(archive),
+                 "--windows-output", str(windows)],
                 cwd=str(repository),
                 check=True,
             )
             with zipfile.ZipFile(archive) as bundle:
                 names = set(bundle.namelist())
+                launcher = bundle.read("mozarie-release/mozarie/Mozarie.exe")
+            self.assertTrue(launcher.startswith(b"MZ"))
+            self.assertNotIn("mozarie-release/Mozarie.exe", names)
+            with zipfile.ZipFile(windows) as bundle:
+                self.assertEqual(bundle.read("mozarie-release/Mozarie.exe"), launcher)
+                self.assertEqual(set(bundle.namelist()) - {"mozarie-release/Mozarie.exe"},
+                                 names - {"mozarie-release/mozarie/Mozarie.exe"})
             for relative in updater.MANAGED_FILES:
                 self.assertIn(f"mozarie-release/{relative}", names)
             legacy_path = root / "updater-v0.5.13.py"
@@ -527,6 +536,7 @@ class UpdaterTests(unittest.TestCase):
             spec.loader.exec_module(legacy)
             self.assertEqual(tuple(legacy.MANAGED_FILES), updater.MANAGED_FILES)
             extracted = legacy.extract_archive(archive, root / "extracted")
+            self.assertEqual((extracted / "mozarie/Mozarie.exe").read_bytes(), launcher)
             self.assertTrue((extracted / ".gitattributes").is_file())
             self.assertTrue((extracted / ".gitignore").is_file())
 
@@ -1459,6 +1469,8 @@ class UpdaterTests(unittest.TestCase):
             app.mkdir()
             shutil.copy2(root_batch, app / "run.bat")
             (app / "mozarie").mkdir()
+            nested_launcher = app / "mozarie" / "Mozarie.exe"
+            nested_launcher.write_bytes(b"launcher\x1a\x00")
             shutil.copy2(Path(__file__).parents[1] / "mozarie" / "runtime_profile.py", app / "mozarie" / "runtime_profile.py")
             marker = app / "server-ran.txt"
             (app / "server.py").write_text(
@@ -1470,6 +1482,11 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(marker.read_text(encoding="utf-8"), "ok")
             self.assertFalse((app / ".venv").exists())
+            self.assertEqual((app / "Mozarie.exe").read_bytes(), nested_launcher.read_bytes())
+            nested_launcher.write_bytes(b"replacement")
+            subprocess.run(["cmd.exe", "/d", "/c", str(app / "run.bat")], cwd=app, env=environment,
+                           capture_output=True, check=True, stdin=subprocess.DEVNULL)
+            self.assertEqual((app / "Mozarie.exe").read_bytes(), b"launcher\x1a\x00")
 
     def test_run_requires_ready_marker_without_bootstrapping(self):
         batch = (Path(__file__).parents[1] / "run.bat").read_text(encoding="utf-8")

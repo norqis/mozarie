@@ -2409,6 +2409,11 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
       assert.equal(after.dialogs.errorDialog, false, "loadFolderButton completes without a user error");
     },
     settingsButton: dialog("settingsDialog", true, "settingsButton"), updateToast: dialog("settingsDialog", true, "updateToast"),
+    updateToastClose: (before, after) => {
+      assert.equal(before.popovers.updateNotification, true);
+      assert.equal(after.popovers.updateNotification, false);
+      assert.equal(after.dialogs.settingsDialog, false);
+    },
     batchMoreButton: (before, after) => assert.equal(after.popovers.batchMoreMenu, true, "batchMoreButton must open the batch menu"),
     galleryFilterButton: (before, after) => assert.equal(after.popovers.galleryFilterMenu, true, "galleryFilterButton must open its filter menu"),
     clearAllMasksButton: dialog("confirmDialog", true, "clearAllMasksButton"), clearCatalogButton: dialog("confirmDialog", true, "clearCatalogButton"),
@@ -2656,6 +2661,7 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
   const closeDialogs = async () => page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close()));
   const click = async (id) => {
     if (id !== "errorDialogClose" && await page.locator("#errorDialog").evaluate((dialog) => dialog.open)) await page.locator("#errorDialogClose").click();
+    if (id === "updateToastClose") await page.locator("#updateNotification:popover-open").waitFor();
     const before = await snapshot();
     await page.locator(`#${id}`).click();
     await assertResult(id, before);
@@ -2696,7 +2702,10 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
     await assertResult(id, before, { kind: "input", value: String(value) });
   };
   await page.waitForFunction(() => !document.querySelector("#updateToast").hidden);
-  await click("updateToast"); await click("settingsCloseButton");
+  await click("updateToast");
+  assert.equal(await page.locator("#settingsTabInfo").getAttribute("aria-selected"), "true");
+  await click("settingsCloseButton");
+  await page.waitForFunction(() => document.activeElement.id === "settingsButton");
 
   // Import/workspace: all three file pickers are exercised with the browser
   // File System Access fixture, and the explicit path uses a real key press.
@@ -3086,6 +3095,7 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
   await input("singleSaveOutputFormat", "png"); await input("singleSaveRemoveSaved", true);
   assert.equal(await page.locator("#singleSaveRemoveSaved").isChecked(), true, "single list removal can be enabled");
   await input("singleSaveRemoveSaved", false); assert.equal(await page.locator("#singleSaveRemoveSaved").isChecked(), false, "single list removal can be disabled"); await click("singleSaveCloseButton");
+  await click("updateToastClose");
   await click("settingsButton");
   for (const id of ["settingsTabGeneral", "settingsTabModels", "settingsTabDisplay", "settingsTabShortcuts", "settingsTabConfirm", "settingsTabInfo"]) await click(id);
   await click("settingsTabGeneral");
@@ -3178,6 +3188,7 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
 
   // Static controls that are only visible in a model dialog are explicitly
   // opened last.  This also gives the copy controls a clipboard result.
+  await click("updateToastClose");
   await click("settingsButton"); await click("settingsTabModels"); await page.locator('[data-model-download="ntd11"]').click(); await click("modelDownloadCopy"); await click("modelDownloadClose"); await page.locator('[data-model-help="ntd11"]').click(); await click("modelHelpCopy"); await click("modelHelpCloseButton"); await click("settingsCloseButton");
 
   const activeContracts = contracts.filter((control) => !control.exemptReason);
@@ -5287,6 +5298,7 @@ async function main() {
     try {
       await runControlLedger(ledgerPage, fixtureUrl, uiControlManifest, finishCancel, holdSaveRender, releaseSaveRenders, resetScenario, setFolderImportFailures, pageErrors);
     } finally {
+      setUpdateAvailable(false);
       holdDetection(false);
       await stopCoveredPage(ledgerPage, true);
     }

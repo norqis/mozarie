@@ -397,10 +397,12 @@
       "sourceIds": [
         "ED-025"
       ],
-      "observation": "画像外をクリック → 画像外にマスク・候補を追加しない",
+      "observation": "画像外に中心がある手描きブラシは画像内に重なる部分だけを変更し、重ならなければ履歴も変えない",
       "status": "automated",
       "testIds": [
-        "node:tests/test_editor_direct_observations_e2e.cjs::direct editor boundary and gesture observations > ED-025.1 outside-image pointer input adds no mask candidate or history"
+        "node:tests/test_editor_direct_observations_e2e.cjs::direct editor boundary and gesture observations > ED-025.1 outside brush clicks clip the disk without moving its center",
+        "node:tests/test_editor_direct_observations_e2e.cjs::direct editor boundary and gesture observations > ED-025.1 off-image drags preserve edge geometry through undo and redo",
+        "node:tests/test_editor_direct_observations_e2e.cjs::direct editor boundary and gesture observations > ED-025.1 zoomed flipped comparison clips outside exclusion on the correct edge"
       ]
     },
     {

@@ -842,7 +842,13 @@ def main() -> int:
     if sys.argv[1:] == ["--run-setup-locked"]:
         try:
             with MaintenanceLock(APP_DIR):
-                return subprocess.run(["cmd", "/d", "/c", str(APP_DIR / "setup.bat"), "--locked"], cwd=str(APP_DIR), check=False).returncode
+                venv = APP_DIR / ".venv"
+                first_install = bool(os.environ.get("MOZARIE_BOOTSTRAP_PYTHON")) and not venv.exists()
+                result = subprocess.run(["cmd", "/d", "/c", r".\setup.bat", "--locked"], cwd=str(APP_DIR), check=False)
+                # Failed GPU installs can leave an incompatible ONNX runtime for a CPU retry.
+                if result.returncode and first_install and venv.is_dir():
+                    shutil.rmtree(venv)
+                return result.returncode
         except UpdateError as exc:
             _write_failure_log(APP_DIR, "Mozarie setup lock failed")
             print(tr("error", message=exc), file=sys.stderr)

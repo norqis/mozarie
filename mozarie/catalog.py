@@ -15,7 +15,7 @@ import uuid
 from contextlib import ExitStack
 from bisect import insort_right
 from heapq import merge
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from queue import Empty, Full, Queue
 from typing import Any
@@ -35,7 +35,23 @@ from .runtime import patch_directml_sam_prompt_encoder, runtime_backend, torch_d
 from .save_journal import SaveJournal
 from .workspace import ProjectNameAlreadyExistsError, ProjectSourceNoMatchError, ProjectSourcePathConflictError, ProjectSourceUnavailableError, WorkspaceStore, native_source_identity
 
+
+@dataclass
+class ProjectDeletion:
+    key: tuple[str, str]
+    images: list[dict[str, Any]]
+    sources: list[dict[str, Any]]
+    originals: dict[Path, tuple[str, tuple[int, int]]]
+
+
 class CatalogMixin:
+    _project_deletion: ProjectDeletion | None = None
+    _last_project_deletion: tuple[tuple[str, str], int] | None = None
+
+    def _check_project_deletion(self) -> None:
+        if self._project_deletion is not None:
+            raise ClientError("プロジェクトの元画像を削除中です。", "operation_in_progress")
+
     @staticmethod
     def _rename_filename(value: Any) -> str:
         if not isinstance(value, str):
@@ -77,10 +93,12 @@ class CatalogMixin:
 
     def _assert_catalog_expectation(self, expected_project_id: str | None, expected_catalog_generation: int | None) -> None:
         """Reject a request captured from a different live catalogue."""
+        self._check_project_deletion()
         if expected_project_id != self.catalog_id or expected_catalog_generation != self.catalog_generation:
             raise ClientError("プロジェクト一覧が更新されました。もう一度操作してください。", "stale_catalog")
 
     def _assert_request_catalog_expectation(self) -> None:
+        self._check_project_deletion()
         expectation = getattr(self._request_catalog_expectation, "value", None)
         if expectation is not None:
             self._assert_catalog_expectation(*expectation)
@@ -929,6 +947,95 @@ class CatalogMixin:
                 if expected_catalog_generation is not None:
                     self._assert_catalog_expectation(expected_project_id, expected_catalog_generation)
             self.detach_catalog()
+
+    def _project_deletion_plan(self, key: tuple[str, str]) -> ProjectDeletion:
+        """Use only registered source rows, never a rescan or client-supplied paths."""
+        project_id, _ = key
+        project = self.workspace_store.project(project_id)
+        if not project or not project["name"]:
+            raise ClientError("プロジェクトが見つかりません。", "project_not_found")
+        sources = self.workspace_store.project_sources(project_id)
+        by_id = {source["id"]: source for source in sources}
+        images = self.workspace_store.project_deletion_images(project_id)
+        originals = {}
+        for image in images:
+            source = by_id[image["sourceId"]]
+            if image.pop("blocked"):
+                raise ClientError("元画像が変更されています。", "source_delete_failed")
+            if source["kind"] != "native-folder":
+                image["sourceKind"] = source["kind"]
+                continue
+            image["sourceKind"] = "filesystem"
+            root = Path(source["nativePath"])
+            path = root / safe_import_relative_path(image["relativePath"])
+            fingerprint = (image["mtimeNs"], image["sizeBytes"])
+            try:
+                if path.resolve() != path:
+                    raise ClientError("元画像の参照先が変更されています。", "source_delete_failed")
+                stat = path.stat()
+                identity = SaveJournal.file_identity(path, stat)
+            except FileNotFoundError:
+                # Retry after partial deletion without requiring already removed files.
+                if root.is_dir():
+                    continue
+                raise ClientError("元フォルダーが見つかりません。", "project_source_unavailable")
+            except OSError as exc:
+                raise ClientError("元画像を確認できません。", "source_delete_failed") from exc
+            if not identity or (stat.st_mtime_ns, stat.st_size) != fingerprint:
+                raise ClientError("元画像が変更されています。", "source_delete_failed")
+            originals[path] = identity, fingerprint
+        return ProjectDeletion(key, images, sources, originals)
+
+    def delete_project_images(self, action: str, payload: dict[str, Any], expected_project_id: str | None,
+                              expected_catalog_generation: int) -> dict[str, Any]:
+        """Reserve a stable manifest while the browser deletes its own registered files."""
+        key = payload.get("projectId"), payload.get("deleteToken")
+        if not all(isinstance(value, str) and value for value in key):
+            raise ClientError("プロジェクトの削除情報が正しくありません。", "input_invalid")
+        with self.import_lock:
+            plan = self._project_deletion
+            if action == "cancel":
+                if plan and plan.key == key:
+                    self._project_deletion = None
+                return {"ok": True}
+            if action == "commit" and self._last_project_deletion and self._last_project_deletion[0] == key:
+                return {"deleted": True, "catalogGeneration": self._last_project_deletion[1]}
+            if plan and plan.key != key:
+                self._check_project_deletion()
+            if action == "prepare":
+                if not plan:
+                    with self.lock:
+                        self._assert_catalog_expectation(expected_project_id, expected_catalog_generation)
+                        self._assert_catalog_detachable_unchecked()
+                        if self.browser_save_claims or any(save.state in {"rendering", "pending", "publishing"}
+                                                           for save in self.browser_save_tokens.values()):
+                            raise ClientError("画像を保存中です。", "operation_in_progress")
+                        self._project_deletion = ProjectDeletion(key, [], [], {})
+                    try:
+                        plan = self._project_deletion_plan(key)
+                        self._project_deletion = plan
+                    except Exception:
+                        self._project_deletion = None
+                        raise
+                return {"images": plan.images, "sources": plan.sources}
+            if not plan or action != "commit":
+                raise ClientError("プロジェクトの削除をやり直してください。", "stale_catalog")
+            try:
+                deleted = payload.get("deletedImageIds", [])
+                required = {image["id"] for image in plan.images if image["sourceKind"] != "filesystem"}
+                if not isinstance(deleted, list) or not all(isinstance(item, str) for item in deleted) or set(deleted) != required:
+                    raise ClientError("元画像の削除が完了していません。", "source_delete_failed")
+                if ((expected_project_id, expected_catalog_generation) != (self.catalog_id, self.catalog_generation)
+                        or self._project_deletion_plan(key) != plan):
+                    raise ClientError("削除対象が変更されています。", "stale_catalog")
+                for path, (identity, fingerprint) in plan.originals.items():
+                    if not SaveJournal.delete_windows_verified(path, identity, fingerprint):
+                        raise ClientError(f"元画像を削除できません。{path}", "source_delete_failed")
+                self.delete_project(key[0])
+                self._last_project_deletion = key, self.catalog_generation
+                return {"deleted": True, "catalogGeneration": self.catalog_generation}
+            finally:
+                self._project_deletion = None
 
     def delete_project(self, catalog_id: str, *, expected_project_id: str | None = None,
                        expected_catalog_generation: int | None = None) -> None:
@@ -2157,6 +2264,7 @@ class CatalogMixin:
             raise ClientError("画像追加の目的が正しくありません。", "input_invalid")
 
         with self.lock:
+            self._check_project_deletion()
             root = self.root
             catalog_generation = self.catalog_generation
             if self.job.state in {"running", "pausing", "paused"} or self._has_active_worker():

@@ -14,6 +14,7 @@ import io
 import json
 import base64
 import contextlib
+import shutil
 import tempfile
 import threading
 import time
@@ -92,6 +93,87 @@ class ProjectHttpCoverageTests(unittest.TestCase):
         status, _headers, body = self.request("POST", "/api/folder", {"path": str(self.source_dir)}, authorized=True)
         self.assertEqual(status, 200)
         return project_id, json.loads(body)["images"][0]["id"]
+
+    def delete_images(self, action: str, project: str, status: int = 200, **fields: object) -> dict:
+        code, _, body = self.request("POST", "/api/project/delete-images/" + action,
+                                     {"projectId": project, "deleteToken": "deletion", **fields}, authorized=True)
+        self.assertEqual(code, status, body)
+        return json.loads(body)
+
+    def test_delete_project_images_only_registered_sources_and_retry_commit(self) -> None:
+        project, image = self.create_and_load()
+        self.state.complete_project()
+        other = self.state.create_project("Other")["id"]
+        unrelated = self.source_dir / "unrelated.png"
+        unrelated.write_bytes((self.source_dir / "source.png").read_bytes())
+        plan = self.delete_images("prepare", project)
+        self.assertEqual([row["id"] for row in plan["images"]], [image])
+        self.assertEqual(plan, self.delete_images("prepare", project))
+        for route in ("/api/project/close", "/api/import/start", "/api/catalog/clear"):
+            status, _, body = self.request("POST", route, {"sessionId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}, authorized=True)
+            self.assertEqual(status, 400, body)
+            self.assertEqual(json.loads(body)["error_code"], "operation_in_progress", route)
+        result = self.delete_images("commit", project)
+        self.assertEqual(result, self.delete_images("commit", project))
+        self.assertTrue(result["deleted"])
+        self.assertIsNone(self.state.workspace_store.project(project))
+        self.assertEqual(self.state.catalog_id, other)
+        self.assertFalse((self.source_dir / "source.png").exists())
+        self.assertTrue(unrelated.exists())
+
+    def test_delete_project_images_rejects_busy_stale_and_replaced_sources(self) -> None:
+        project, _ = self.create_and_load()
+        self.state.job.state = "running"
+        self.assertEqual(self.delete_images("prepare", project, 400)["error_code"], "operation_in_progress")
+        self.state.job.state = "complete"
+        self.assertEqual(self.delete_images("prepare", project, 409, expectedCatalogGeneration=0)["error_code"], "stale_catalog")
+        self.delete_images("prepare", project)
+        self.delete_images("cancel", project)
+        self.delete_images("cancel", project)
+        self.delete_images("commit", project, 409)
+        self.delete_images("prepare", project)
+        source = self.source_dir / "source.png"
+        replacement = self.root / "new.png"
+        shutil.copy2(source, replacement)
+        replacement.replace(source)
+        self.assertEqual(self.delete_images("commit", project, 409)["error_code"], "stale_catalog")
+        self.assertTrue(source.exists())
+        self.assertIsNotNone(self.state.workspace_store.project(project))
+
+    def test_delete_project_images_partial_failure_preserves_project_for_retry(self) -> None:
+        Image.new("RGB", (2, 3), "red").save(self.source_dir / "second.png")
+        project, _ = self.create_and_load()
+        plan = self.delete_images("prepare", project)
+        first, second = [self.source_dir / item["relativePath"] for item in plan["images"]]
+        second.chmod(0o444)
+        try:
+            self.assertEqual(self.delete_images("commit", project, 400)["error_code"], "source_delete_failed")
+            self.assertFalse(first.exists())
+            self.assertTrue(second.exists())
+            self.assertIsNotNone(self.state.workspace_store.project(project))
+        finally:
+            second.chmod(0o666)
+        self.delete_images("prepare", project)
+        self.delete_images("commit", project)
+        self.assertFalse(second.exists())
+        self.assertIsNone(self.state.catalog_id)
+        self.assertIsNone(self.state.workspace_store.project(project))
+
+    def test_delete_project_images_requires_browser_acknowledgement_before_native_removal(self) -> None:
+        project, _ = self.create_and_load()
+        staged = self.root / "staged.png"
+        Image.new("RGB", (2, 3), "red").save(staged)
+        self.state.import_image_file_for_api(staged, name="browser.png", relative_path="browser.png",
+                                             client_key="client", source_identity="browser-source", intent="add")
+        plan = self.delete_images("prepare", project)
+        browser, = [item for item in plan["images"] if item["sourceKind"] == "browser-files"]
+        self.assertEqual(browser["relativePath"], "browser.png")
+        self.assertEqual(self.delete_images("commit", project, 400)["error_code"], "source_delete_failed")
+        self.assertTrue((self.source_dir / "source.png").exists())
+        self.delete_images("prepare", project)
+        self.delete_images("commit", project, deletedImageIds=[browser["id"]])
+        self.assertFalse((self.source_dir / "source.png").exists())
+        self.assertIsNone(self.state.workspace_store.project(project))
 
     def test_project_lifecycle_and_source_lookup_routes(self) -> None:
         first_id, image_id = self.create_and_load("First")

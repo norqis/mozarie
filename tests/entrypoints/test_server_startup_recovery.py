@@ -53,7 +53,7 @@ class ServerEntrypointRecoveryCoverageTests(unittest.TestCase):
 
         server_class.assert_called_once()
         self.assertEqual(server_class.call_args.args[0], ("127.0.0.1", 31844))
-        schedule_browser.assert_called_once_with("http://127.0.0.1:31844")
+        schedule_browser.assert_called_once_with("http://127.0.0.1:31844", http_server)
         http_server.server_close.assert_called_once_with()
 
     def test_recovery_workspace_bind_failure_never_attempts_a_missing_shutdown(self) -> None:

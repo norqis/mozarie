@@ -1,5 +1,7 @@
 # 自動テストの対応
 
+ED-025.1 の `test_editor_direct_observations_e2e.cjs` はモザイク・除外と両消しゴムで画像外のクリックを検証する。円が重なった画素だけが変わり、完全に外れた場合は履歴も変わらない。角、画像外からのドラッグ、取り消しとやり直し、左右反転した拡大比較表示でも画素を確認する。
+
 WS-099.3・WS-101.2 の `saving/test_renamed_source_recovery_e2e.cjs` は、起動時の保存ACKを実HTTP境界で保留し、その間に同じPJのJPG元画像を再読込しても元ファイル参照を失わないことを実IndexedDB・OPFSで確認する。遅れた初回一覧応答も、後から開いたPJとルートを上書きしない。通常の起動復旧と保存ACK・削除復旧は引き続き実行し、固定待機の延長で競合を隠さない。
 
 ED-116.1・ED-117.1 の `editor/review_history_order_live_browser_helper.cjs` は、実ChromiumのPNG圧縮コールバックを保留した手描き直後に「確認して次へ」または右クリックの確認済み／未確認を選び、実HTTP・SQLiteの履歴が操作順を保つことを確認する。無名作業と名前付きPJのUndo/Redo・再読込、手描き保存失敗時の確認状態・現在画像・描画保持と再試行、確認状態の通信失敗後の復帰を固定する。先行手描きの保存完了前には確認状態を送信しない。
@@ -113,6 +115,8 @@ WS-039.1 の一覧絞り込みメニューは `test_workspace_contract_browser.c
 
 `test_editor_direct_observations_e2e.cjs` の ED-093〜096・ED-114 は製品の下書き保存処理を通し、Undo・Redoと画像往復後の画素・候補状態・画像解放を確認する。ED-106 の描画中コピー数の確認も維持する。`test_editor_canvas_geometry_runtime.cjs` は製品のcatalog世代判定を読み込んで画像選択の成功・失敗を確認する。
 
+SV-095.2 は `saving/test_dropped_source_folder_e2e.cjs` で、単一保存後に一覧から外しても同じ元フォルダーを再利用し、別のフォルダーでのみ再選択して同名の別画像を保護することを確認する。`test_browser_save_runtime.cjs` では権限失効時と複数フォルダーが混在する一括保存で、未解決の画像だけに選択画面を1回開くことを確認する。
+
 SV-092.1、SV-093.1、SV-093.2 は `gallery/test_gallery_save_filters_e2e.cjs` で単一・一括の上書き保存後に一覧削除の応答を保留し、削除予定の画像の更新版サムネイルを要求しないことを確認する。削除失敗時は保存済みの画像を一覧に残し、最新のサムネイルと削除失敗の案内を表示する。
 
 SV-072.1、DI-071.1、DI-072.1 の画像所有は `test_resources.cjs` と `resources/test_browser_resource_lifecycle.cjs` で確認する。画像未選択・ホバーなしでは全画像Bitmapと候補Bitmapを解放し、ホバー中だけ対象の1枚を保持する。選択解除、保存後の一覧更新、失効の各経路で旧Bitmapを閉じ、再選択後の描画も実Chromiumで確認する。
@@ -207,6 +211,14 @@ node --test tests/test_verification_contracts.cjs
 一括保存ボタンは `tests/gallery/test_gallery_save_filters_e2e.cjs` の8画像試験で、日本語の「全画像を一括保存」と英語の「Save all images」の実表示、モザイクの有無に関係なく非表示以外の全画像を初期対象とすること、保存側の絞り込みを確認する。`tests.test_i18n_contract.TranslationContractTests.test_batch_save_label_covers_all_images_in_both_languages_and_html_fallback` は日英辞書と日本語HTML初期表示の一致を確認する。
 
 `test_live_drag_handle_overwrites_original_without_parent_picker` は、実HTTP・Chromiumと隔離OPFS上のドラッグ元ファイルで、名前変更なし・元形式の単一／一括上書きを確認する。保存前の名前と形式、親フォルダー選択0回、Windows保存先フォルダー選択API要求0回、通常と800×600表示での保存ボタンと保存先変更ボタンの非重複、クリックとEnterキーでの保存、書込権限要求1回、元ファイルの実バイト更新を照合する。明示的な名前変更をプロジェクトに保存して再読込した場合は、変更名が残り、親フォルダー選択が1回必要になることも確認する。
+
+SD-017.1 の `tests/test_desktop_launcher.py` は、一時フォルダーと実際のHTTPサーバーを使い、専用ウィンドウの正常終了でサーバーが停止し、保守ロックを再取得して再起動できることを確認する。ブラウザー指定・起動失敗時はサーバーを停止せず、更新開始後の停止は更新処理に任せる。
+
+SV-011.1 の `tests/test_import_drop_contract.cjs` は、専用ウィンドウから受け取った親フォルダー内の画像とドロップした画像が同一の場合だけ親を保持し、それ以外では従来のフォルダー選択経路を残すことを確認する。`tests/test_desktop_launcher.py` は通信・コンパイラー・プロセス起動を置換し、検証済みビルドの再利用、favicon.icoの埋め込み指定とアイコン変更時の再ビルド、ハッシュ不一致時の実行拒否、コンパイラー欠落・起動失敗時のブラウザーへの切り替え、`run.bat --browser` で専用ウィンドウの準備を省くことを確認する。
+
+SV-011.1 の `tests/test_browser_save_runtime.cjs` は、PNGをJPEGに変換して上書きする際、保存確定後にIndexedDBの上書き記録を再読込すると権限が失われる状況を再現する。ドロップ時のアクセス権を使って再読込を避け、変換後のJPEGだけを残し、サーバーへ保存完了を通知することを確認する。
+
+Windows専用の追加自動試験は `python -m tests.windows_drop_e2e` で実行する。通常のCI収集とは別に、一時プロファイルの実WebView2でJPEGを初回ドロップし、親フォルダーを選び直さずに左右反転してPNGで上書きする。フォームのアイコンとfavicon.icoの同サイズ画像の画素一致、保存前の元ファイル保持、保存後の旧名の消失・PNGの寸法と画素を照合する。Explorerの操作は対象外とする。
 
 SV-011.1 の `test_live_native_drag_overwrites_source_pixels_without_parent_picker` は、専用一時フォルダーの実画像をCDPでドロップし、`getAsFileSystemHandle` とpermission APIを差し替えずに同じ保存操作を実行する。単一／一括上書きと再読込後の参照保持を確認し、保存後の実ファイルをデコードしてPNG形式・寸法・上下左右の反転画素を照合する。headless shellの書込権限は専用ブラウザーのexperimental flagで付与するため、通常Chromeの権限確認UI、ExplorerのOLE・仮想ファイル、Windowsダイアログ自体は検証対象に含めない。
 
@@ -350,7 +362,7 @@ SD-061.3 の `detection/test_exclusion_memory.py` は24候補での作業メモ�
 検証済み更新はWindowsの親プロセス終了を待ってからインストールし、読み込み済みDLLを本体側に残さない。updaterの実プロセスハンドル試験で親終了前の待機と終了後の再開、entrypoint試験で成功・失敗・中断すべての一時領域削除を検証する。一時領域以外と領域外のsourceは削除しない。
 更新準備の一時領域削除に失敗しても、先に予約を解除する。HTTP試験はOSの削除失敗を注入し、エラー応答、本体継続、同一画面からの次の更新成功を確認する。
 
-更新は取得・検証と「終了して更新」を別操作にする。`tests/http/test_update_preparation.py` は検証後も本体継続、準備済みの再取得では同じ領域を再利用、明示開始だけ終了、キャンセル後の削除・再試行、未準備での開始拒否を実HTTPで検証する。`tests/test_settings_dialog_e2e.cjs` は検証後の確認ボタン、キャンセル、画面再読込み後の復帰、更新画面とrun.batによる再起動の案内を確認する。`test_exit_without_update_cleans_prepared_files_without_launching_updater` は未開始のまま本体を終了した場合の一時領域削除を検証する。
+更新は取得・検証と「終了して更新」を別操作にする。`tests/http/test_update_preparation.py` は検証後も本体継続、準備済みの再取得では同じ領域を再利用、明示開始だけ終了、キャンセル後の削除・再試行、未準備での開始拒否を実HTTPで検証する。`tests/test_settings_dialog_e2e.cjs` は検証後の確認ボタン、キャンセル、画面再読込み後の復帰、起動方法別の再起動案内（Mozarie.exeは自動、run.batは手動）と開始後の二重操作防止を確認する。`tests/test_import_picker_e2e.cjs` は更新通知の閉じるボタンで通知を閉じてから設定を開けることを確認する。`test_exit_without_update_cleans_prepared_files_without_launching_updater` は未開始のまま本体を終了した場合の一時領域削除を検証する。
 
 更新バッチの自己置換は `test_update_batch_self_replacement_preserves_exit_status_across_releases` が実CMDで検証する。v0.5.39・v0.5.42のGit公開アーカイブ内のバッチから現行へ、現行から先頭の長さが変わる次版への更新で、成功・更新不要・中断・失敗の終了コードと余計なコマンドの未実行を確認する。検証済みsource・一時領域・親PIDは環境変数で渡し、日本語と空白の保持、一部だけ指定された場合の拒否、通常の手動更新、起動失敗時の後始末をupdaterとserverの試験で確認する。
 
@@ -378,6 +390,10 @@ ED-106.3 は、実HTTP・SQLite・Chromiumで先頭の保存応答を保留し�
 
 WS-037.2 は2万件の実ブラウザー一覧で拡大・縮小、深いスクロール位置、選択、フィルター、拡縮後のドラッグ入替と取消、読取専用、Enter操作、サイズ端の無効・再有効を確認します。既存の仮想一覧の列数と行高だけを変え、新しい全体高さを反映してから表示位置を調整します。同じID/URLで表示を維持するサムネイルの再取得を防ぎ、新たに表示する画像の初回取得は許容します。
 
+## 起動時の更新通知
+
+SD-096.1 は `test_settings_dialog_e2e.cjs` で、起動時とバックグラウンドから初めて表示した際のヘッダー右上の更新通知、幅900・1024・1280pxでの画面右上への重ね表示と表示前・表示中・閉じた後のボタンとステータス欄の位置維持、作業中のフォーカスと画像移動、設定の情報タブへの移動、通知を閉じた後の設定ボタン操作、更新を自動開始しないことを確認する。
+
 ## 閉領域バケツ・囲み塗り・部分置換
 
 ED-004.3・ED-008.2・ED-105.2 は `tests/editor/test_area_fill_worker.cjs`、`tests/editor/test_area_fill_e2e.cjs`、`tests/test_area_fill_live_browser.py` で、モザイク・除外それぞれの自動候補と手描きの壁、閉じた穴だけの塗り、開領域の無変更、囲みの直線閉鎖、実画素プレビューと取消を検証する。既存の色による塗りつぶしは別ツールとして保持する。
@@ -401,3 +417,25 @@ ED-004.1・ED-008.1・ED-009.1・ED-010.1・ED-014.1・ED-112.2は tests/editor/
 色許容値の保存応答を遅らせ、その間に既存処理の置換設定を保存する試験も行う。許容値の応答が別設定を古い値へ戻さず、画面・内部状態・サーバーと再読込後の設定が一致することを確認する。
 
 領域計算Workerの実際の例外でも、翻訳済みエラーを表示し、マスク・履歴を変更せず全ツールの操作ロックを解除する。新しいPython編集テストは標準unittest探索の対象とし、CIの収集manifestでも台帳との一致を検証する。
+
+### Windows 配布と従来版からの移行
+
+`tests/test_updater.py` で、同じコミットから作った Windows 版の直下と更新 ZIP の `mozarie/` に同一の `Mozarie.exe` が入り、更新 ZIP が現行版と v0.5.13 で展開できることを確認する。従来の `run.bat` は初回のみ起動ファイルを直下へコピーし、既存ファイルを上書きせず指定の Python で起動する。
+
+### 専用ウィンドウの起動・終了と更新の引き渡し（SD-017.1）
+
+`tests/test_desktop_launcher.py` の `ManagedDesktopTests` は画面の代わりに子プロセスを起動し、ループバック通信と標準入出力で起動完了、起動失敗、通常終了、更新終了を検証する。ブラウザー設定にかかわらず専用画面を使い、失敗時はブラウザーを開かない。更新時は画面の終了後に検証済みの日本語パスを渡し、終了コード 10 でランチャーに戻る。Windows の実画面表示は検証対象外。
+
+WS-001・WS-002 のアプリ内セットアップは tests/test_runtime_profile_subprocess.py で、指定した Python から対話なしで環境を作成し、初回 GPU 確認失敗後の再試行で完了すること、既存環境は失敗時にも残すことを検証する。依存パッケージの取得と実機での GPU 確認は代替する。
+
+## Windows 版の起動と更新
+
+`tests/test_onnx_adapters.py` の `test_setup_and_runtime_probes_use_compatible_onnx_ir` は、初回セットアップと実行時の両方の診断モデルが IR 8・opset 17 で生成され、実際の ONNX Runtime で CPU 推論できることを検証する。
+
+`tests/entrypoints/test_windows_launcher.py` は配布用の C# 起動処理を `LauncherHarness.cs` と一緒にコンパイルし、一時環境で実際の Python 子プロセスを起動する。初回の同意と取消、実行方法の選択、失敗後の再試行、環境の修復、WebView2 だけの不足、起動完了通知と異常終了、更新時のパスとプロセス ID の受け渡し、成功時だけの再起動、一時ファイルの後始末を検証する。OS のインストーラーと画面操作、子プロセスの処理内容は試験用に置き換える。
+
+## プロジェクト削除時の元画像（DI-218）
+
+`tests/http/test_project_http_endpoints.py` の `test_delete_project_images_*` は、登録済み画像の限定、処理中の拒否、削除準備中の変更抑止、元画像の差し替え、ブラウザー側の削除完了確認、一部失敗後の再試行、応答消失時の再送を検証する。通常の削除で元画像が残ることは `tests/workspace/test_project_catalog_lifecycle.py` で確認する。
+
+WS-080 のプロジェクト削除は `tests/workspace/test_project_manager_details_e2e.cjs` で、「キャンセル」への初期フォーカス、画像データ削除の初期オフ、警告・確定文言の切替、キャンセル後の初期化を確認する。Chromium の一時ストレージ上で処理中の拒否、元画像変更時の中断、登録画像のみの削除、応答喪失時の同一トークン再試行、成功後の保存済み参照の解放を検証する。OS の権限ダイアログは対象外。

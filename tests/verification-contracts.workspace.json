@@ -121,6 +121,14 @@
       "observation": "依存準備と実行環境確認が完了し、完了案内が出る",
       "status": "automated",
       "testIds": [
+        "python:tests.test_onnx_adapters.OnnxAdapterTests.test_setup_and_runtime_probes_use_compatible_onnx_ir",
+        "python:tests.entrypoints.test_windows_launcher.WindowsLauncherTests.test_first_run_requires_consent_then_installs_selected_profile_and_starts",
+        "python:tests.entrypoints.test_windows_launcher.WindowsLauncherTests.test_failed_setup_stops_before_server_and_allows_retry",
+        "python:tests.entrypoints.test_windows_launcher.WindowsLauncherTests.test_broken_runtime_repaired_before_start",
+        "python:tests.entrypoints.test_windows_launcher.WindowsLauncherTests.test_missing_webview_only_does_not_rebuild_python",
+        "python:tests.entrypoints.test_windows_launcher.WindowsLauncherTests.test_server_error_does_not_signal_ready",
+        "python:tests.entrypoints.test_windows_launcher.WindowsLauncherTests.test_update_handoff_restarts_once_only_on_success",
+        "python:tests.test_runtime_profile_subprocess.RuntimeProfileSubprocessTests.test_app_setup_retries_failed_gpu_setup_and_preserves_existing_environment",
         "python:tests.test_updater.UpdaterTests.test_setup_batch_reports_venv_and_running_states_without_marking_ready"
       ]
     },
@@ -141,6 +149,7 @@
       "observation": "既存環境の確認が完了し、二重起動と誤認しない",
       "status": "automated",
       "testIds": [
+        "python:tests.test_runtime_profile_subprocess.RuntimeProfileSubprocessTests.test_app_setup_retries_failed_gpu_setup_and_preserves_existing_environment",
         "python:tests.test_updater.UpdaterTests.test_setup_batch_reports_venv_and_running_states_without_marking_ready",
         "python:tests.test_runtime_profile_subprocess.RuntimeProfileSubprocessTests.test_setup_marker_preserves_profiles_in_paths_with_punctuation"
       ]
@@ -1316,10 +1325,11 @@
       "sourceIds": [
         "WS-080"
       ],
-      "observation": "対象名と履歴・モザイク・除外削除、元画像保持、取消不能を明記する",
+      "observation": "対象名と履歴・モザイク・除外削除、元画像の既定保持、選択時の共有元画像の削除、取消不能を明記する",
       "status": "automated",
       "testIds": [
-        "node:tests/test_project_ui_runtime.cjs::project deletion warning names its target and every destructive consequence"
+        "node:tests/test_project_ui_runtime.cjs::project deletion warning names its target and every destructive consequence",
+        "node:tests/workspace/test_project_manager_details_e2e.cjs::project deletion removes only opted-in original files after approval and retains handles for retry"
       ]
     },
     {

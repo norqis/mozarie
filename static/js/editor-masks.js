@@ -994,11 +994,13 @@ function paintStrokeOnContexts(addContext, exclusionContext, exclusionEraseConte
   if (!state.manualExclusionForced) strokeLine(exclusionContext, from, to, size, "destination-out");
 }
 
-function strokeDirtyRoi(points, tool, size) {
+function strokeDirtyRoi(points, size) {
   if (!points?.length || !state.currentImage) return null;
   const radius = size / 2 + 1;
   let left = points[0].x; let right = points[0].x; let top = points[0].y; let bottom = points[0].y;
   for (const point of points) { left = Math.min(left, point.x); right = Math.max(right, point.x); top = Math.min(top, point.y); bottom = Math.max(bottom, point.y); }
+  if (right + size / 2 <= 0 || bottom + size / 2 <= 0
+    || left - size / 2 >= originalCanvas.width || top - size / 2 >= originalCanvas.height) return null;
   const block = Math.max(1, Number(calculatedBlockSize()));
   return {
     left: Math.max(0, Math.floor((left - radius) / block) * block),
@@ -1015,11 +1017,9 @@ function refreshManualStrokeRoi(roi) {
 
 const MANUAL_STROKE_ROLLBACK_TILE_SIZE = 256;
 
-function captureActiveStrokeRollback(points, tool, size) {
+function captureActiveStrokeRollback(roi, tool) {
   const stroke = state.activeStroke;
   if (!stroke || !hasDurableHistory()) return;
-  const roi = strokeDirtyRoi(points, tool, size);
-  if (!roi) return;
   const contexts = tool === "mosaic_eraser" ? [addCtx]
     : tool === "exclude_eraser" ? [exclusionEraseCtx]
       : tool === "eraser" ? [exclusionCtx, exclusionEraseCtx]
@@ -1040,13 +1040,14 @@ function captureActiveStrokeRollback(points, tool, size) {
 }
 
 function paintStroke(from, to, tool, size) {
-  captureActiveStrokeRollback([from, to], tool, size);
+  const roi = strokeDirtyRoi([from, to], size);
+  if (!roi) return;
+  captureActiveStrokeRollback(roi, tool);
   paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, from, to, tool, size);
-  markStrokeDirty(tool, [from, to], size);
+  markStrokeDirty(tool, roi);
 }
 
-function markStrokeDirty(tool, points = null, size = Number($("#brushSize").value)) {
-  const roi = points?.length ? strokeDirtyRoi(points, tool, size) : null;
+function markStrokeDirty(tool, roi) {
   // A cancelled or replaced candidate preview invalidates the whole image.
   // A subsequent local stroke must not clear that pending global invalidation.
   const compositionRoi = state.maskDirty ? null : roi;
@@ -1060,12 +1061,14 @@ function markStrokeDirty(tool, points = null, size = Number($("#brushSize").valu
 }
 
 function paintStrokePath(points, tool, size, startIndex = 0) {
-  if (points.length > startIndex) captureActiveStrokeRollback(points.slice(Math.max(0, startIndex - 1)), tool, size);
+  const roi = strokeDirtyRoi(points.slice(startIndex), size);
+  if (!roi) return;
+  captureActiveStrokeRollback(roi, tool);
   if (tool === "mosaic_eraser") strokePath(addCtx, points, size, "destination-out", startIndex);
   else if (tool === "exclude_eraser") strokePath(exclusionEraseCtx, points, size, "source-over", startIndex);
   else if (tool === "eraser") { strokePath(exclusionCtx, points, size, "source-over", startIndex); strokePath(exclusionEraseCtx, points, size, "destination-out", startIndex); }
   else { strokePath(addCtx, points, size, "source-over", startIndex); if (!state.manualExclusionForced) strokePath(exclusionCtx, points, size, "destination-out", startIndex); }
-  markStrokeDirty(tool, points.slice(startIndex), size);
+  markStrokeDirty(tool, roi);
 }
 
 function fillAt(point, tool = state.tool) {
@@ -1250,7 +1253,7 @@ function completeManualStroke() {
   state.activeStroke = null;
   if (!stroke?.points?.length || !isProcessableImage(currentRecord())) return;
   if (stroke.tool === "brush") {
-    // Pointerdown is inside the image and paints its first pixel immediately.
+    // The initial brush footprint intersects the image even when its center is outside.
     state.manualMaskPresent = true;
     if (!state.manualExclusionForced) refreshManualLayerPresence("exclusion");
   }

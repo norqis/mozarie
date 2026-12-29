@@ -213,6 +213,11 @@
       "observation": "起動URLのブラウザーを開く",
       "status": "automated",
       "testIds": [
+        "python:tests.test_desktop_launcher.DesktopLauncherTests.test_window_close_releases_server_and_maintenance_lock_for_restart",
+        "python:tests.test_desktop_launcher.DesktopLauncherTests.test_window_close_during_update_leaves_shutdown_to_updater",
+        "python:tests.test_desktop_launcher.ManagedDesktopTests.test_saved_browser_preferences_do_not_disable_managed_window",
+        "python:tests.test_desktop_launcher.ManagedDesktopTests.test_failed_navigation_never_announces_ready_or_opens_browser",
+        "python:tests.test_desktop_launcher.ManagedDesktopTests.test_update_closes_window_then_hands_prepared_paths_to_launcher",
         "python:tests.test_server.MozarieTests.test_main_configures_logging_and_schedules_one_browser_open"
       ]
     },
@@ -2026,7 +2031,9 @@
       "observation": "現在版と確認結果を表示し、更新がある場合だけ更新操作を案内する",
       "status": "automated",
       "testIds": [
+        "node:tests/test_settings_dialog_e2e.cjs::startup update toast opens info and preserves editor navigation until dismissed",
         "node:tests/test_settings_dialog_e2e.cjs::SD-096 update check shows current and latest versions then starts the confirmed update",
+        "node:tests/test_settings_dialog_e2e.cjs::desktop launcher offers automatic restart only after explicit update confirmation",
         "node:tests/test_settings_dialog_e2e.cjs::update preparation stays visible, prevents duplicate starts and permits retry after failure",
         "node:tests/test_settings_dialog_e2e.cjs::verified update waits for the explicit exit action and can be cancelled or recovered after reload",
         "python:tests.http.test_update_preparation.UpdatePreparationTests.test_invalid_downloads_leave_server_running_and_next_request_can_update",

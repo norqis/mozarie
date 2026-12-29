@@ -4117,11 +4117,15 @@
       "sourceIds": [
         "DI-218"
       ],
-      "observation": "非表示、一覧クリア、PJ削除、候補の×削除は元画像を残す",
+      "observation": "非表示、一覧クリア、通常のプロジェクト削除、候補の×削除は元画像を残す。画像データも削除する場合は登録済みの元画像だけを対象にし、失敗時はプロジェクトを保持する",
       "status": "automated",
       "testIds": [
         "python:tests.test_server.MozarieTests.test_clear_catalog_only_removes_images_from_the_screen_catalog",
         "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_delete_project_cleans_only_project_state_and_leaves_sources",
+        "python:tests.http.test_project_http_endpoints.ProjectHttpCoverageTests.test_delete_project_images_only_registered_sources_and_retry_commit",
+        "python:tests.http.test_project_http_endpoints.ProjectHttpCoverageTests.test_delete_project_images_rejects_busy_stale_and_replaced_sources",
+        "python:tests.http.test_project_http_endpoints.ProjectHttpCoverageTests.test_delete_project_images_partial_failure_preserves_project_for_retry",
+        "python:tests.http.test_project_http_endpoints.ProjectHttpCoverageTests.test_delete_project_images_requires_browser_acknowledgement_before_native_removal",
         "python:tests.test_server.MozarieTests.test_delete_candidate_is_idempotent_and_removes_its_mask"
       ]
     },

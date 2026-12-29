@@ -245,7 +245,7 @@ class SaveJournal:
         finally: close(handle)
 
     @classmethod
-    def _delete_windows_owned(cls, target: Path, identity: str) -> bool:
+    def _delete_windows_owned(cls, target: Path, identity: str, fingerprint: tuple[int, int] | None = None) -> bool:
         import ctypes
         from ctypes import wintypes
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -258,12 +258,13 @@ class SaveJournal:
         close = kernel32.CloseHandle; close.argtypes = [wintypes.HANDLE]; close.restype = wintypes.BOOL
         disposition = kernel32.SetFileInformationByHandle
         disposition.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]; disposition.restype = wintypes.BOOL
-        handle = create(str(target), 0x10080, 0x3, None, 3, 0x80, None)
+        handle = create(str(target), 0x10080, 0x1 if fingerprint else 0x3, None, 3, 0x80, None)
         if handle == wintypes.HANDLE(-1).value:
             error = ctypes.get_last_error()
             return error == 2
         try:
             if cls._windows_handle_identity(handle) != identity: return False
+            if fingerprint and cls._windows_handle_fingerprint(handle) != fingerprint: return False
             class FileDispositionInfo(ctypes.Structure): _fields_ = [("delete_file", wintypes.BOOL)]
             info = FileDispositionInfo(True)
             return bool(disposition(wintypes.HANDLE(handle), 4, ctypes.byref(info), ctypes.sizeof(info)))
@@ -423,9 +424,9 @@ class SaveJournal:
             close(handle)
 
     @classmethod
-    def delete_windows_verified(cls, target: Path, identity: str) -> bool:
+    def delete_windows_verified(cls, target: Path, identity: str, fingerprint: tuple[int, int] | None = None) -> bool:
         """Delete only the file currently held by its verified Windows handle."""
-        return os.name == "nt" and cls._delete_windows_owned(target, identity)
+        return os.name == "nt" and cls._delete_windows_owned(target, identity, fingerprint)
 
     def quarantine_source(self, token: str, source: Path, quarantine: Path, fingerprint: tuple[int, int]) -> bool:
         """Atomically move a verified Windows source into its journaled quarantine."""

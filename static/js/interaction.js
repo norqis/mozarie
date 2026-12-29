@@ -366,21 +366,28 @@ function beginBrowserDeletePermissionRequests(images) {
     });
   };
 }
-async function browserDeleteHandle(entry, image, requestPermission = false) {
+async function checkedBrowserDeleteFile(entry, image, requestPermission = false) {
+  const handle = entry.parentHandle || entry.fileHandle;
   const options = { mode: "readwrite" };
-  let permission = await entry.parentHandle.queryPermission?.(options);
-  if (permission && permission !== "granted" && requestPermission && entry.parentHandle.requestPermission) {
+  let permission = await handle.queryPermission?.(options);
+  if (permission && permission !== "granted" && requestPermission && handle.requestPermission) {
     // Recovered IDB handles survive a restart but their write grant may not.
     // When resume runs from a user action the browser can ask again; otherwise
     // retain the durable operation for that explicit retry.
-    permission = await entry.parentHandle.requestPermission(options);
+    permission = await handle.requestPermission(options);
   }
   if (permission && permission !== "granted") throw codedError("source_permission_denied");
-  const resolved = await entry.parentHandle.getFileHandle(entry.name);
-  if (resolved.isSameEntry && !await resolved.isSameEntry(entry.fileHandle)) throw codedError("stale_asset");
+  const resolved = entry.parentHandle ? await entry.parentHandle.getFileHandle(entry.name) : entry.fileHandle;
+  if (!entry.parentHandle && !resolved.remove) throw codedError("source_action_unavailable");
+  if (entry.fileHandle && resolved.isSameEntry && !await resolved.isSameEntry(entry.fileHandle)) throw codedError("stale_asset");
   const file = await resolved.getFile();
   if (file.size !== image.sizeBytes || Math.round(file.lastModified) * 1_000_000 !== image.mtimeNs) throw codedError("stale_asset");
-  await entry.parentHandle.removeEntry(entry.name);
+  return resolved;
+}
+async function browserDeleteHandle(entry, image, requestPermission = false) {
+  const file = await checkedBrowserDeleteFile(entry, image, requestPermission);
+  if (entry.parentHandle) await entry.parentHandle.removeEntry(entry.name);
+  else await file.remove();
 }
 async function preflightBrowserSourceDelete(images, permissionFailures = []) {
   const ready = []; const failed = [];
@@ -391,12 +398,7 @@ async function preflightBrowserSourceDelete(images, permissionFailures = []) {
       if (blocked.has(image.id)) throw codedError(blocked.get(image.id).reason);
       if (!sourceCanDelete(image)) throw codedError("source_action_unavailable");
       const entry = browserDeleteEntry(image); if (!entry) throw codedError("source_action_unavailable");
-      const directoryPermission = await entry.parentHandle.queryPermission?.({ mode: "readwrite" });
-      if (directoryPermission && directoryPermission !== "granted") throw codedError("source_permission_denied");
-      const resolved = await entry.parentHandle.getFileHandle(entry.name);
-      if (resolved.isSameEntry && !await resolved.isSameEntry(entry.fileHandle)) throw codedError("stale_asset");
-      const file = await resolved.getFile();
-      if (file.size !== image.sizeBytes || Math.round(file.lastModified) * 1_000_000 !== image.mtimeNs) throw codedError("stale_asset");
+      await checkedBrowserDeleteFile(entry, image);
       ready.push(image);
     } catch (error) { failed.push({ imageId: image.id, reason: error?.code || "source_delete_failed" }); }
   }
@@ -733,7 +735,46 @@ async function collectImportHandle(handle, relativePath, parentHandle, rootHandl
   return true;
 }
 
-async function directFilesFromDrop(dataTransfer, session) {
+async function attachNativeDropParents(snapshots) {
+  const webview = window.chrome?.webview;
+  if (!webview?.postMessageWithAdditionalObjects) return;
+  const pending = new Map();
+  function receive(event) {
+    if (event.data?.type !== "mozarie-drop") return;
+    pending.get(event.data.id)?.(event.additionalObjects?.[0]);
+    pending.delete(event.data.id);
+  }
+  webview.addEventListener("message", receive);
+  const timeout = setTimeout(() => {
+    for (const resolve of pending.values()) resolve(null);
+  }, 5000);
+  try {
+    await Promise.all(snapshots.map(async (snapshot) => {
+      const { file, handle } = snapshot;
+      if (handle?.kind !== "file" || !(file instanceof File) || file.name !== handle.name || !isSupportedImageFile(file)) return;
+      try {
+        const parent = await new Promise((resolve) => {
+          const id = crypto.randomUUID();
+          pending.set(id, resolve);
+          webview.postMessageWithAdditionalObjects({ type: "mozarie-drop", id }, [file]);
+        });
+        if (parent?.kind !== "directory") return;
+        const resolved = await parent.getFileHandle(file.name);
+        if (await resolved.isSameEntry(handle)) {
+          snapshot.handle = resolved;
+          snapshot.parentHandle = parent;
+        }
+      } catch {
+        // Keep the original drop handle and let save request the folder if needed.
+      }
+    }));
+  } finally {
+    clearTimeout(timeout);
+    webview.removeEventListener("message", receive);
+  }
+}
+
+async function directFilesFromDrop(dataTransfer, session, trusted = false) {
   // Both APIs must be called during the drop event, before its data store is
   // protected again. Keep File snapshots when handle access is unsupported,
   // rejected, or returns null (for example a drag from another application).
@@ -747,9 +788,10 @@ async function directFilesFromDrop(dataTransfer, session) {
   });
   const snapshots = pending.length ? await Promise.all(pending) : files.map((file) => ({ handle: null, file }));
   const entries = [];
-  for (const { handle, file } of snapshots) {
+  if (trusted && window.__mozarieNativeDrop && !session.cancelled) await attachNativeDropParents(snapshots);
+  for (const { handle, file, parentHandle = null } of snapshots) {
     if (handle) {
-      if (!await collectImportHandle(handle, handle.name, null, null, entries, session, file)) break;
+      if (!await collectImportHandle(handle, handle.name, parentHandle, null, entries, session, file)) break;
     } else {
       if (!await waitForImportSession(session)) break;
       if (file) entries.push(droppedFile(file, file.webkitRelativePath || file.name));
@@ -1170,7 +1212,7 @@ async function importDroppedFiles(event) {
   let name = "";
   try {
     showProcessing({ kind: "import", state: "running", total: 1, completed: 0, current: "" });
-    const dropped = await directFilesFromDrop(event.dataTransfer, session);
+    const dropped = await directFilesFromDrop(event.dataTransfer, session, event.isTrusted);
     if (!await waitForImportSession(session)) return;
     name = importProjectDirectoryName(dropped?.handleEntries || dropped || []);
     if (dropped?.handleEntries) await importHandleEntries(dropped.handleEntries, session);
@@ -1243,7 +1285,7 @@ function navigationShortcutAction(event) {
   const toolbarAction = TOOLBAR_SHORTCUT_BUTTONS[actionForBinding] || TOOLBAR_SHORTCUT_CYCLES[actionForBinding];
   const focusedToolbarButton = document.activeElement?.matches?.("#canvasToolRail button:not(:disabled)");
   const pointerFocusedButton = state.pointerShortcutFocus && document.activeElement?.tagName === "BUTTON"
-    && !document.querySelector("[popover]:popover-open") && $("#boundaryModeMenu").hidden;
+    && !document.querySelector("[popover]:popover-open:not(#updateNotification)") && $("#boundaryModeMenu").hidden;
   const currentGalleryItem = document.activeElement?.matches("button.gallery-item.current") && document.activeElement.dataset.id === state.currentId;
   const focusedCatalogItem = document.activeElement?.matches("button.gallery-item, button.overview-item");
   if (isEditableTarget(document.activeElement) && !pointerFocusedButton && !(toolbarAction && focusedToolbarButton) && !(actionForBinding === "removeImage" && currentGalleryItem) && !(actionForBinding === "renameImage" && focusedCatalogItem)) return null;

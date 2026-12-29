@@ -13,6 +13,7 @@ function element(id) {
     elements.set(id, {
       id, value: "", textContent: "", hidden: false, disabled: false, checked: false, tabIndex: -1,
       dataset: {}, options: [], parentElement: null,
+      showPopover() { this.popoverOpen = true; }, hidePopover() { this.popoverOpen = false; },
       classList: { values: new Set(), add(value) { this.values.add(value); }, remove(value) { this.values.delete(value); }, toggle(value, enabled) { if (enabled) this.values.add(value); else this.values.delete(value); }, contains(value) { return this.values.has(value); } },
       append(option) { this.options.push(option); }, setAttribute(name, value) { attributes.set(name, value); }, removeAttribute(name) { attributes.delete(name); }, getAttribute(name) { return attributes.get(name) || null; },
       closest() { return null; }, matches() { return false; }, contains() { return false; }, addEventListener() {}, focus() { this.focused = true; },
@@ -444,6 +445,13 @@ nodeTest("settings, model pickers, and download state", async () => {
   await context.settingsTest.checkForUpdate();
   assert.equal(element("#updateStatus").textContent, "update.available", "available updates use the available status message");
   await context.settingsTest.checkForUpdate({ silent: true });
+  assert.equal(element("#updateNotification").popoverOpen, true);
+  context.api = async () => ({ available: false, current: "v3" });
+  await context.settingsTest.checkForUpdate({ silent: true });
+  assert.equal(element("#updateNotification").popoverOpen, false);
+  assert.equal(element("#updateToast").hidden, true);
+  context.api = async () => ({ available: true, current: "v3", latest: "v4" });
+  await context.settingsTest.checkForUpdate();
   context.confirmAction = async () => false;
   await context.settingsTest.startUpdate();
   let updateStarted = false;

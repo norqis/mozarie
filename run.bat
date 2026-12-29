@@ -1,7 +1,9 @@
 @echo off
 chcp 65001 >nul
 setlocal
+if /i "%~1"=="--browser" set "MOZARIE_BROWSER=1"
 set "APP_DIR=%~dp0"
+if not exist "%APP_DIR%Mozarie.exe" if exist "%APP_DIR%mozarie\Mozarie.exe" copy /b "%APP_DIR%mozarie\Mozarie.exe" "%APP_DIR%Mozarie.exe" >nul
 if defined MOZARIE_PYTHON set "PYTHON=%MOZARIE_PYTHON%"
 if defined MOZARIE_PYTHON goto :python_selected
 set "PYTHON=%APP_DIR%.venv\Scripts\python.exe"
