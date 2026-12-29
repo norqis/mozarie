@@ -3187,6 +3187,7 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
 
   // Static controls that are only visible in a model dialog are explicitly
   // opened last.  This also gives the copy controls a clipboard result.
+  await click("updateToastClose");
   await click("settingsButton"); await click("settingsTabModels"); await page.locator('[data-model-download="ntd11"]').click(); await click("modelDownloadCopy"); await click("modelDownloadClose"); await page.locator('[data-model-help="ntd11"]').click(); await click("modelHelpCopy"); await click("modelHelpCloseButton"); await click("settingsCloseButton");
 
   const activeContracts = contracts.filter((control) => !control.exemptReason);
@@ -5296,6 +5297,7 @@ async function main() {
     try {
       await runControlLedger(ledgerPage, fixtureUrl, uiControlManifest, finishCancel, holdSaveRender, releaseSaveRenders, resetScenario, setFolderImportFailures, pageErrors);
     } finally {
+      setUpdateAvailable(false);
       holdDetection(false);
       await stopCoveredPage(ledgerPage, true);
     }
