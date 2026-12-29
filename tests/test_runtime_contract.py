@@ -28,10 +28,11 @@ class RuntimeContractTests(unittest.TestCase):
             names = set(package.namelist())
         required = {
             "server.py", "mozarie/__init__.py", "static/index.html", "config/defaults.json",
-            "run.bat", "setup.bat", "update.bat", "VERSION", "README.md", "LICENSE",
+            "mozarie/launcher.cs", "setup.bat", "update.bat", "VERSION", "README.md", "LICENSE",
             ".gitignore", ".gitattributes",
         }
         self.assertLessEqual(required, names)
+        self.assertNotIn("run.bat", names)
         self.assertFalse(any(name == "AGENTS.md" or name.startswith(("docs/", "tests/", ".github/", "scripts/", "site/")) for name in names))
 
     def test_health_cpu_does_not_expose_or_need_a_gpu(self):

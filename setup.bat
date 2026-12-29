@@ -69,7 +69,11 @@ if errorlevel 1 goto :gpu_check_failed
 if errorlevel 1 goto :ready_marker_create_failed
 if not exist "%APP_DIR%.venv\.mozarie-ready" goto :ready_marker_create_failed
 if defined MOZARIE_BOOTSTRAP_PYTHON exit /b 0
-echo [Mozarie] Setup complete. Run run.bat.
+if exist "%APP_DIR%Mozarie.exe" (
+  echo [Mozarie] Setup complete. Open Mozarie.exe
+) else (
+  echo [Mozarie] Setup complete. Run .\.venv\Scripts\python.exe server.py
+)
 pause
 exit /b 0
 

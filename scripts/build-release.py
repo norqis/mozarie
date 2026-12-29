@@ -1,4 +1,4 @@
-"""Build the legacy-compatible update ZIP and optionally the Windows download."""
+"""Build the update ZIP and optionally the Windows download with Mozarie.exe."""
 import argparse
 import os
 from pathlib import Path
@@ -40,9 +40,6 @@ def build_release(commit: str, output: Path, windows_output: Path | None = None)
             build_launcher(workspace / PREFIX, launcher)
             windows_archive = workspace / "mozarie-windows.zip"
             shutil.copyfile(archive, windows_archive)
-            # Installed updaters accept new files inside mozarie/ only.
-            with zipfile.ZipFile(archive, "a", zipfile.ZIP_DEFLATED) as bundle:
-                bundle.write(launcher, PREFIX + "mozarie/Mozarie.exe")
             with zipfile.ZipFile(windows_archive, "a", zipfile.ZIP_DEFLATED) as bundle:
                 bundle.write(launcher, PREFIX + "Mozarie.exe")
         if sys.platform == "win32":

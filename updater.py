@@ -39,7 +39,6 @@ MANAGED_FILES = (
     "README.en.md",
     "README.md",
     "requirements.txt",
-    "run.bat",
     "setup.bat",
     "setup_gpu_check.py",
     "server.py",

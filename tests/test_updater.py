@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import io
 import hashlib
-import importlib.util
 import json
 import os
 import pathlib
@@ -33,7 +32,6 @@ def make_source(root: Path, version: str = "1.2.0") -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "VERSION").write_text(version, encoding="utf-8")
     (root / "server.py").write_text("new server", encoding="utf-8")
-    (root / "run.bat").write_text("new run", encoding="utf-8")
     (root / "requirements.txt").write_text("Pillow\n", encoding="utf-8")
     (root / "README.md").write_text("new Japanese readme", encoding="utf-8")
     (root / "README.en.md").write_text("new English readme", encoding="utf-8")
@@ -64,7 +62,6 @@ def make_install(root: Path, version: str = "1.1.0") -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "VERSION").write_text(version, encoding="utf-8")
     (root / "server.py").write_text("old server", encoding="utf-8")
-    (root / "run.bat").write_text("old run", encoding="utf-8")
     (root / "requirements.txt").write_text("Pillow\n", encoding="utf-8")
     (root / "README.md").write_text("old Japanese readme", encoding="utf-8")
     (root / "README.en.md").write_text("old English readme", encoding="utf-8")
@@ -95,7 +92,6 @@ def write_runtime_marker(app: Path, profile: str = "cuda") -> Path:
 UPDATE_ARCHIVE_CONTENTS = {
     **{f"wrapper/{relative}": "file" for relative in updater.MANAGED_FILES},
     "wrapper/server.py": "server",
-    "wrapper/run.bat": "run",
     "wrapper/VERSION": "1.2.0",
     "wrapper/mozarie/core.py": "core",
     "wrapper/mozarie/runtime_profile.py": "profile",
@@ -500,8 +496,7 @@ class UpdaterTests(unittest.TestCase):
                     updater.perform_update(app, input_fn=lambda _prompt: "y")
             self.assertFalse((app / ".venv" / ".mozarie-ready").exists())
 
-    def test_next_release_archive_is_accepted_by_v0513_updater(self):
-        """The next public archive must satisfy the updater shipped by v0.5.13."""
+    def test_windows_download_and_update_keep_one_installed_launcher(self):
         repository = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -515,30 +510,20 @@ class UpdaterTests(unittest.TestCase):
             )
             with zipfile.ZipFile(archive) as bundle:
                 names = set(bundle.namelist())
-                launcher = bundle.read("mozarie-release/mozarie/Mozarie.exe")
-            self.assertTrue(launcher.startswith(b"MZ"))
-            self.assertNotIn("mozarie-release/Mozarie.exe", names)
+            self.assertNotIn("mozarie-release/run.bat", names)
+            self.assertFalse(any(name.lower().endswith(".exe") for name in names))
             with zipfile.ZipFile(windows) as bundle:
-                self.assertEqual(bundle.read("mozarie-release/Mozarie.exe"), launcher)
-                self.assertEqual(set(bundle.namelist()) - {"mozarie-release/Mozarie.exe"},
-                                 names - {"mozarie-release/mozarie/Mozarie.exe"})
-            for relative in updater.MANAGED_FILES:
-                self.assertIn(f"mozarie-release/{relative}", names)
-            legacy_path = root / "updater-v0.5.13.py"
-            legacy_path.write_text(
-                subprocess.check_output(["git", "show", "v0.5.13:updater.py"], cwd=str(repository), text=True, encoding="utf-8"),
-                encoding="utf-8",
-            )
-            spec = importlib.util.spec_from_file_location("updater_v0513", legacy_path)
-            self.assertIsNotNone(spec)
-            self.assertIsNotNone(spec.loader)
-            legacy = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(legacy)
-            self.assertEqual(tuple(legacy.MANAGED_FILES), updater.MANAGED_FILES)
-            extracted = legacy.extract_archive(archive, root / "extracted")
-            self.assertEqual((extracted / "mozarie/Mozarie.exe").read_bytes(), launcher)
-            self.assertTrue((extracted / ".gitattributes").is_file())
-            self.assertTrue((extracted / ".gitignore").is_file())
+                self.assertEqual(set(bundle.namelist()), names | {"mozarie-release/Mozarie.exe"})
+                bundle.extractall(root / "install")
+            app = root / "install/mozarie-release"
+            launcher = (app / "Mozarie.exe").read_bytes()
+            self.assertTrue(launcher.startswith(b"MZ"))
+            (app / "VERSION").write_text("0.0.0", encoding="utf-8")
+            source = updater.extract_archive(archive, root / "extracted")
+            updater.apply_update(source, app)
+            self.assertEqual((app / "VERSION").read_bytes(), (source / "VERSION").read_bytes())
+            self.assertEqual((app / "Mozarie.exe").read_bytes(), launcher)
+            self.assertFalse((app / "run.bat").exists())
 
     def test_dependency_update_success_marks_ready_and_clears_pending_update(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -762,7 +747,7 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(source.name, "norqis-mozarie")
 
     def test_safe_extract_rejects_required_file_directories(self):
-        for name in ("server.py", "run.bat", "VERSION"):
+        for name in ("server.py", "setup.bat", "update.bat", "VERSION"):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 archive = root / "release.zip"
@@ -1419,10 +1404,9 @@ class UpdaterTests(unittest.TestCase):
                 lines = (Path(__file__).parents[1] / profile).read_text(encoding="utf-8").splitlines()
                 self.assertEqual([line for line in lines if line.lower().startswith("pillow")], ["Pillow>=12.3,<13"])
 
-    def test_setup_and_run_select_only_supported_64_bit_launchers(self):
+    def test_setup_selects_only_supported_64_bit_launchers(self):
         expected_loop = "for %%V in (3.14-64 3.13-64 3.12-64 3.11-64) do ("
         setup = (Path(__file__).parents[1] / "setup.bat").read_text(encoding="utf-8")
-        run = (Path(__file__).parents[1] / "run.bat").read_text(encoding="utf-8")
         self.assertIn(expected_loop, setup)
         self.assertEqual(setup.count("py -%%V -m venv"), 2)
         self.assertIn("for %%V in (3.12-64 3.11-64) do (", setup)
@@ -1435,18 +1419,8 @@ class UpdaterTests(unittest.TestCase):
         self.assertIn("VEN_1002", setup)
         self.assertIn('"%PYTHON%" -m mozarie.runtime_profile preflight', setup)
         self.assertIn('"%PYTHON%" -m mozarie.runtime_profile validate', setup)
-        self.assertIn('"%PYTHON%" -m mozarie.runtime_profile show', run)
         self.assertNotIn('mozarie\\runtime_profile.py', setup)
-        self.assertNotIn('mozarie\\runtime_profile.py', run)
         self.assertIn("mozarie\\requirements-directml.txt", setup)
-        self.assertIn('set "PYTHON=%APP_DIR%.venv\\Scripts\\python.exe"', run)
-        self.assertIn('if defined MOZARIE_PYTHON goto :python_selected', run)
-        self.assertIn('if defined MOZARIE_PYTHON if not defined MOZARIE_RUNTIME goto :runtime_required', run)
-        self.assertIn('if defined MOZARIE_PYTHON goto :runtime_preflight', run)
-        self.assertIn(':invalid_mozarie_python', run)
-        self.assertIn(':runtime_required', run)
-        self.assertIn('if not exist "%PYTHON%" if defined MOZARIE_PYTHON goto :invalid_mozarie_python', run)
-        self.assertNotIn("pip install", run)
 
     def test_setup_uses_module_runtime_validation_and_reports_each_failed_stage(self):
         setup = (Path(__file__).parents[1] / "setup.bat").read_text(encoding="utf-8")
@@ -1461,97 +1435,6 @@ class UpdaterTests(unittest.TestCase):
         self.assertIn(':ready_marker_remove_failed', setup)
         self.assertIn(':ready_marker_create_failed', setup)
         self.assertIn('if not exist "%APP_DIR%.venv\\.mozarie-ready" goto :ready_marker_create_failed', setup)
-
-    def test_run_honors_explicit_mozarie_python_without_creating_a_venv(self):
-        root_batch = Path(__file__).parents[1] / "run.bat"
-        with tempfile.TemporaryDirectory() as directory:
-            app = Path(directory) / "app"
-            app.mkdir()
-            shutil.copy2(root_batch, app / "run.bat")
-            (app / "mozarie").mkdir()
-            nested_launcher = app / "mozarie" / "Mozarie.exe"
-            nested_launcher.write_bytes(b"launcher\x1a\x00")
-            shutil.copy2(Path(__file__).parents[1] / "mozarie" / "runtime_profile.py", app / "mozarie" / "runtime_profile.py")
-            marker = app / "server-ran.txt"
-            (app / "server.py").write_text(
-                f"from pathlib import Path; Path({str(marker)!r}).write_text('ok', encoding='utf-8')",
-                encoding="utf-8",
-            )
-            environment = os.environ | {"MOZARIE_PYTHON": sys.executable, "MOZARIE_RUNTIME": "cpu"}
-            result = subprocess.run(["cmd.exe", "/d", "/c", str(app / "run.bat")], cwd=app, env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace")
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(marker.read_text(encoding="utf-8"), "ok")
-            self.assertFalse((app / ".venv").exists())
-            self.assertEqual((app / "Mozarie.exe").read_bytes(), nested_launcher.read_bytes())
-            nested_launcher.write_bytes(b"replacement")
-            subprocess.run(["cmd.exe", "/d", "/c", str(app / "run.bat")], cwd=app, env=environment,
-                           capture_output=True, check=True, stdin=subprocess.DEVNULL)
-            self.assertEqual((app / "Mozarie.exe").read_bytes(), b"launcher\x1a\x00")
-
-    def test_run_requires_ready_marker_without_bootstrapping(self):
-        batch = (Path(__file__).parents[1] / "run.bat").read_text(encoding="utf-8")
-        self.assertIn('set "PYTHON=%APP_DIR%.venv\\Scripts\\python.exe"', batch)
-        self.assertIn('if not exist "%APP_DIR%.venv\\.mozarie-ready" goto :setup_required', batch)
-        self.assertIn("Preparing Mozarie... / Mozarieを準備しています...", batch)
-        self.assertLess(
-            batch.index('if not exist "%APP_DIR%.venv\\.mozarie-ready" goto :setup_required'),
-            batch.index("\n:start\n"),
-        )
-        self.assertNotIn("pip", batch.lower())
-        self.assertNotIn("call setup.bat", batch.lower())
-        self.assertNotIn("-m venv", batch.lower())
-        self.assertNotIn("call :create_venv", batch.lower())
-        self.assertIn('if not defined MOZARIE_RUNTIME goto :setup_required', batch)
-
-    def test_run_with_missing_or_invalid_marker_requires_setup(self):
-        root_batch = Path(__file__).parents[1] / "run.bat"
-        with tempfile.TemporaryDirectory() as directory:
-            app = Path(directory) / "app"
-            app.mkdir()
-            shutil.copy2(root_batch, app / "run.bat")
-            (app / "mozarie").mkdir()
-            (app / "mozarie" / "runtime_profile.py").write_text("import sys\nsys.exit(1)\n", encoding="utf-8")
-            (app / "server.py").write_text("raise RuntimeError('server must not start')\n", encoding="utf-8")
-            venv = app / ".venv"
-            runtime_python = sys.executable
-            if any(Path(runtime_python).parent.glob("python*._pth")):
-                launcher = shutil.which("py")
-                if launcher:
-                    selected = subprocess.check_output(
-                        [launcher, "-3", "-c", "import sys; print(sys.executable)"], text=True,
-                    ).strip()
-                    if Path(selected).is_file():
-                        runtime_python = selected
-            subprocess.run([runtime_python, "-m", "venv", "--without-pip", str(venv)], check=True)
-            (venv / ".mozarie-ready").write_text("ready\n", encoding="utf-8")
-            for marker in (None, "{not-json"):
-                marker_path = venv / ".mozarie-runtime.json"
-                marker_path.unlink(missing_ok=True)
-                if marker is not None:
-                    marker_path.write_text(marker, encoding="utf-8")
-                result = subprocess.run(
-                    ["cmd.exe", "/d", "/c", str(app / "run.bat")], cwd=app, input="\n",
-                    capture_output=True, text=True, encoding="utf-8", errors="replace",
-                    creationflags=subprocess.CREATE_NO_WINDOW,
-                )
-                output = result.stdout + result.stderr
-                self.assertNotEqual(result.returncode, 0, output)
-                # cmd.exe may not attach output to this hidden fixture process;
-                # the launcher text itself is separately kept as the visible
-                # contract while this integration case checks that it never
-                # starts the server without a usable marker.
-                self.assertIn("Initial setup is required", root_batch.read_text(encoding="utf-8"))
-                self.assertNotIn("server must not start", output)
-
-            batch = root_batch.read_text(encoding="utf-8")
-            preflight = '"%PYTHON%" -m mozarie.runtime_profile preflight "%MOZARIE_RUNTIME%" --venv "%APP_DIR%.venv" --require-installed'
-            self.assertIn(preflight, batch)
-            self.assertLess(batch.index(preflight), batch.index("\n:start\n"))
-            self.assertIn(":runtime_invalid", batch)
-            self.assertIn("selected ONNX Runtime is inconsistent", batch)
-            self.assertIn('if defined MOZARIE_PYTHON if not defined MOZARIE_RUNTIME goto :runtime_required', batch)
-            self.assertIn('if defined MOZARIE_PYTHON goto :runtime_preflight', batch)
-            self.assertLess(batch.index('"%PYTHON%" -m mozarie.runtime_profile preflight'), batch.index("\n:start\n"))
 
     def test_setup_batch_reports_venv_and_running_states_without_marking_ready(self):
         root_batch = Path(__file__).parents[1] / "setup.bat"
