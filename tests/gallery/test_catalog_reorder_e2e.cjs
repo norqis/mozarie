@@ -49,6 +49,56 @@ test("numbering digits follow loaded image count while modal edits stay independ
   } finally { await context.close(); await browser.close(); await closeServer(fixture.server); }
 });
 
+test("per-directory numbering groups interleaved browser originals by actual parent identity", { timeout: 30000 }, async () => {
+  const fixture = await startFixtureServer();
+  const ids = ["alpha", "bravo", "charlie", "delta", "echo"];
+  fixture.setCatalog(ids.map((id) => ({ id, relativePath: id + ".png", sourceKind: "session",
+    width: 1, height: 1, candidateRevision: 0, hasEffectiveMask: true })));
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(fixture.url, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => appStartup);
+    await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      const album = async (branch) => (await root.getDirectoryHandle(branch, { create: true })).getDirectoryHandle("album", { create: true });
+      const left = await album("left"); const right = await album("right");
+      const parents = [left, right, await album("left"), right, left];
+      for (const [index, image] of state.images.entries()) {
+        const parentHandle = parents[index];
+        const fileHandle = await parentHandle.getFileHandle(image.relativePath, { create: true });
+        const file = await fileHandle.getFile();
+        state.sourceAccess.set(image.id, { fileHandle, parentHandle, sourceKind: "browser-files", name: file.name,
+          size: file.size, lastModified: file.lastModified, relativePath: file.name });
+      }
+    });
+    await page.locator("#saveAllButton").click();
+    const perDirectory = page.locator("#applyNumberingPerDirectory");
+    assert.equal(await perDirectory.isChecked(), false);
+    assert.equal(await perDirectory.isDisabled(), true);
+    await page.locator("#applyOverwriteMode").check();
+    await page.locator("#applyNumbering").check();
+    assert.equal(await perDirectory.isEnabled(), true);
+    await perDirectory.check();
+    await page.locator("#applyNumbering").uncheck();
+    assert.equal(await perDirectory.isDisabled(), true);
+    await page.locator("#applyNumbering").check();
+    await perDirectory.check();
+    await page.route("**/api/save/prepare", (route) => route.fulfill({ status: 400, json: { error_code: "input_invalid" } }));
+    const request = page.waitForRequest("**/api/save/prepare");
+    await page.locator("#applyStartButton").click();
+    const payload = (await request).postDataJSON();
+    assert.deepEqual(payload.imageIds, ids);
+    assert.equal(payload.copyToDefault, false);
+    assert.equal(payload.numbering.perDirectory, true);
+    assert.deepEqual(payload.numbering.directoryGroups, { alpha: 0, bravo: 1, charlie: 0, delta: 1, echo: 0 });
+    await page.locator("#errorDialog").waitFor({ state: "visible" });
+    assert.equal(await perDirectory.isEnabled(), true);
+    assert.equal(await perDirectory.isChecked(), true);
+  } finally { await context.close(); await browser.close(); await closeServer(fixture.server); }
+});
+
 test("overview review badges match the sidebar through review changes hiding and virtual scrolling", { timeout: 60000 }, async () => {
   const fixture = await startFixtureServer();
   fixture.setCatalog(Array.from({ length: 200 }, (_, index) => ({

@@ -206,6 +206,7 @@ function applyNumberingSettings(count) {
   const digits = Number($("#applyNumberingDigits").value);
   const placement = $("#applyNumberingPlacement").value;
   if (!Number.isInteger(digits) || digits < 2 || digits > 5 || !["only", "prefix", "suffix"].includes(placement)) throw codedError("input_invalid");
+  if ($("#applyNumberingPerDirectory").checked) return { digits, placement, perDirectory: true };
   if (count >= 10 ** digits) throw codedError(count >= 100000 ? "numbering_limit" : "numbering_overflow", { count, digits, required: String(count).length });
   return { digits, placement };
 }
@@ -222,7 +223,7 @@ function syncApplyMode() {
   const outputDirectoryPending = state.outputDirectoryPicking || state.outputDirectoryCommitPending;
   const numbering = $("#applyNumbering").checked;
   $("#applyNumbering").disabled = state.applyRunning || state.saveStarting;
-  for (const id of ["applyNumberingDigits", "applyNumberingPlacement"]) $("#" + id).disabled = !numbering || state.applyRunning || state.saveStarting;
+  for (const id of ["applyNumberingPerDirectory", "applyNumberingDigits", "applyNumberingPlacement"]) $("#" + id).disabled = !numbering || state.applyRunning || state.saveStarting;
   $("#applySuffix").disabled = state.applyRunning || state.saveStarting || state.outputDirectoryPicking;
   document.querySelectorAll("[data-apply-image-filter]").forEach((input) => {
     input.disabled = state.applyRunning || state.saveStarting || state.outputDirectoryPicking;
@@ -1031,7 +1032,7 @@ function sourceNeedsParent(image, access, mode, deleteOriginal, format) {
 // Keep the last verified folder in this tab even after removing the saved image.
 let lastSaveSourceRoot = null;
 
-function beginSaveSourcePreparation(imageIds, mode, deleteOriginal, format = "original", filenames = null) {
+function beginSaveSourcePreparation(imageIds, mode, deleteOriginal, format = "original", filenames = null, requireParent = false) {
   const prepared = new Map();
   const imagesById = new Map(state.images.map((image) => [image.id, filenames?.get(image.id) ? { ...image, editedFilename: filenames.get(image.id) } : image]));
   const settle = (request, phase = "source_permission") => {
@@ -1068,7 +1069,7 @@ function beginSaveSourcePreparation(imageIds, mode, deleteOriginal, format = "or
     const access = sourceAccessFor(imageId);
     if (!access?.fileHandle) continue;
     const write = mode === "overwrite" || deleteOriginal;
-    const needsParent = sourceNeedsParent(image, access, mode, deleteOriginal, format);
+    const needsParent = requireParent || sourceNeedsParent(image, access, mode, deleteOriginal, format);
     const item = {};
     if (needsParent && !access.parentHandle) item.parentPicker = settle(() => sourceParent(access.fileHandle, item), "pick_source_parent");
     else if (write) {
@@ -1082,6 +1083,21 @@ function beginSaveSourcePreparation(imageIds, mode, deleteOriginal, format = "or
     prepared.set(imageId, item);
   }
   return prepared;
+}
+
+async function numberingDirectoryGroups(preparation) {
+  const parents = new Map();
+  for (const image of state.images) {
+    const item = preparation.get(image.id);
+    if (!item) continue;
+    const access = sourceAccessFor(image.id);
+    if (!access.parentHandle) await reconnectSaveSourceParent(image, access, await preparedRequest(item.parentPicker));
+    parents.set(image.id, access.parentHandle);
+  }
+  const byHandle = await directoryHandleGroups(parents.values());
+  const groups = {};
+  for (const [id, parent] of parents) groups[id] = byHandle.get(parent);
+  return groups;
 }
 
 async function preparedRequest(result) {
@@ -1815,8 +1831,9 @@ async function startApplyFromDialog(event) {
   const mode = selectedSaveMode();
   const copy = mode === "copy";
   let sourcePreparation = null;
-  const beginPreparation = () => { sourcePreparation = beginSaveSourcePreparation(capturedImageIds, mode, copy && $("#deleteOriginal").checked, selectedApplyOutputFormat(), filenames); };
-  if (!copy && !numbering) beginPreparation();
+  const groupParents = !copy && numbering?.perDirectory;
+  const beginPreparation = () => { sourcePreparation = beginSaveSourcePreparation(capturedImageIds, mode, copy && $("#deleteOriginal").checked, selectedApplyOutputFormat(), filenames, groupParents); };
+  if (!copy && (!numbering || groupParents)) beginPreparation();
   const removeSaved = $("#applyRemoveSaved").checked;
   const outputDirectory = $("#applyOutputDirectoryStatus");
   const outputPathChanged = copy && outputDirectory.value.trim() !== configuredOutputDirectory();
@@ -1832,10 +1849,12 @@ async function startApplyFromDialog(event) {
       setApplyResult(t("apply.outputDirectoryReadyRetry")); return;
     }
     if (numbering) {
+      if (copy && !await ensureDirectoryStructurePreference($("#applyPreserveDirectoryStructure"))) return;
+      if (groupParents && sourcePreparation.size) numbering.directoryGroups = await numberingDirectoryGroups(sourcePreparation);
       prepared = await api("/api/save/prepare", { method: "POST", body: JSON.stringify({ imageIds: capturedImageIds, divisor: Number($("#applyDivisor").value), suffix, deleteOriginal: false, copyToDefault: copy, format, keepMetadata: $("#applyKeepMetadata").checked, numbering, collectConflicts: true }) });
       if (copy) assertNoSaveConflicts(prepared.conflicts || []);
       filenames = new Map(prepared.entries.map((entry) => [entry.imageId, entry.outputFilename]));
-      if (!copy) beginPreparation();
+      if (!copy && !sourcePreparation) beginPreparation();
     }
     if (copy && !await prepareCopyOutputDirectory(beginPreparation)) return;
     await persistApplyImageFilters(filters);
@@ -1855,7 +1874,7 @@ async function startApplyFromDialog(event) {
     state.applyCatalogSnapshot = { order: state.images.map((image) => image.id), recordsById: new Map(state.images.map((image) => [image.id, image])) };
     updateActionButtons();
     await ensureSaveSources(imageIds, mode, copy && $("#deleteOriginal").checked, format, sourcePreparation, filenames);
-    if (copy && !await ensureDirectoryStructurePreference($("#applyPreserveDirectoryStructure"))) return;
+    if (copy && !numbering && !await ensureDirectoryStructurePreference($("#applyPreserveDirectoryStructure"))) return;
     if (state.candidateUpdateChains.size) await waitForCandidateMutations();
     if (state.importing) return;
     prepared ||= await api("/api/save/prepare", { method: "POST", body: JSON.stringify({ imageIds, divisor: Number($("#applyDivisor").value), suffix, deleteOriginal: false, copyToDefault: copy, format: selectedApplyOutputFormat(), keepMetadata: $("#applyKeepMetadata").checked, collectConflicts: true }) });

@@ -762,6 +762,21 @@ class WorkspaceStore:
                     revision=image_transforms.revision+1""", (int(source_flip_horizontal), int(source_flip_vertical), image_id))
         return changed
 
+    def browser_numbering_overlap(self, catalog_id: str, targets: dict[tuple[str, str], str]) -> bool:
+        """Also consider registered files that have not yet been restored into the session."""
+        selected = set(targets.values())
+        overlap = False
+        with self._connect() as db:
+            for source, path, owner in db.execute(
+                "SELECT source_id,relative_path,image_id FROM images WHERE catalog_id=?", (catalog_id,)
+            ):
+                target = targets.get((source, path.casefold()))
+                if target is not None and target != owner:
+                    if owner not in selected:
+                        raise ClientError("保存対象外の画像と登録名が重複します。", "browser_numbering_source_conflict")
+                    overlap = True
+        return overlap
+
     def rename_browser_source_record(self, catalog_id: str, source_id: str, image_id: str, relative_path: str) -> None:
         """Update the one FSA-backed source row after its real handle moved."""
         relative_path = safe_import_relative_path(relative_path).as_posix()

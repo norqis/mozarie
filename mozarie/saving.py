@@ -380,6 +380,30 @@ class SavingMixin:
             if staged_path is not None:
                 staged_path.unlink(missing_ok=True)
 
+    def _browser_numbering_overlap(self, destinations: list[ImageRecord]) -> bool:
+        # Older browser imports can share a single source and session folder
+        # even when their actual files belong to different directories.
+        sessions = [record for record in destinations if record.source_kind == "session"]
+        if not sessions:
+            return False
+        selected = {record.image_id for record in sessions}
+        owners = {record.path: record.image_id for record in self.images.values() if record.source_kind == "session"}
+        paths = set()
+        targets = {}
+        overlap = False
+        for record in sessions:
+            relative = output_relative_path(record)
+            key = record.source_id, relative.as_posix().casefold()
+            path = record.path.with_name(relative.name)
+            owner = owners.get(path)
+            if key in targets or path in paths or (owner is not None and owner not in selected):
+                raise ClientError("ブラウザー画像の登録名が重複します。", "browser_numbering_source_conflict")
+            targets[key] = record.image_id
+            paths.add(path)
+            if owner is not None and owner != record.image_id:
+                overlap = True
+        return self.workspace_store.browser_numbering_overlap(self.workspace_id, targets) or overlap
+
     def prepare_browser_save(
         self,
         image_ids: list[str],
@@ -397,7 +421,8 @@ class SavingMixin:
             self._assert_catalog_mutable()
         records, _catalog_generation = self._records_for_ids_with_catalog(image_ids)
         suffix = _read_save_suffix(suffix)
-        filenames = numbered_filenames(records, numbering, output_format)
+        preserve = copy_to_default and self._preserve_directory_structure()
+        filenames = numbered_filenames(records, numbering, output_format, copy_to_default=copy_to_default, preserve=preserve)
         if copy_to_default and suffix:
             filenames = {image_id: f"{Path(name).stem}{suffix}{Path(name).suffix}"
                          for image_id, name in filenames.items()}
@@ -418,12 +443,14 @@ class SavingMixin:
                     output_directory = Path(self.settings["saving"]["default_output_directory"])
                     self._copy_destinations_are_available(
                         destinations, suffix, output_format, output_directory,
-                        self._preserve_directory_structure(), exact_name=bool(filenames),
+                        preserve, exact_name=bool(filenames),
                     )
                 if not copy_to_default:
                     native_overlap = native_plan(self, records,
                         [self._overwrite_destination(record, output_format) for record in destinations])
                     overlap = bool(filenames) and native_overlap
+                    if numbering and numbering.get("perDirectory"):
+                        overlap = self._browser_numbering_overlap(destinations) or overlap
             except ClientError as exc:
                 if exc.error_code != "output_files_exist" or conflicts is None:
                     raise

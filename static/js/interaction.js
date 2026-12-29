@@ -865,6 +865,28 @@ async function rememberImportedSource(result, session) {
   }
 }
 
+// Different handles can refer to the same folder, even within a single drop.
+async function directoryHandleGroups(handles) {
+  const groups = new Map();
+  const byName = new Map();
+  let nextGroup = 0;
+  for (const handle of handles) {
+    if (groups.has(handle)) continue;
+    if (!handle) { groups.set(handle, nextGroup++); continue; }
+    const name = (handle.name || "").toLowerCase();
+    const bucket = byName.get(name) || [];
+    for (const known of bucket) {
+      if (await handle.isSameEntry?.(known)) { groups.set(handle, groups.get(known)); break; }
+    }
+    if (!groups.has(handle)) {
+      groups.set(handle, nextGroup++);
+      bucket.push(handle);
+      byName.set(name, bucket);
+    }
+  }
+  return groups;
+}
+
 async function importFiles(files) {
   const session = arguments.length > 1 ? arguments[1] : beginImportSession();
   if (!session || state.importSession !== session) return false;
@@ -879,6 +901,12 @@ async function importFiles(files) {
     await startImportServerSession(session);
     session.total = supportedFiles.length; session.completed = 0; session.successes = 0; session.failures = [];
     showProcessing({ kind: "import", state: session.paused ? "paused" : "running", total: session.total, completed: 0, current: "" });
+    const sourceIds = new Map();
+    if (session.sourceKind === "browser-files" && session.importIntent !== "restore" && supportedFiles.some((entry) => entry.parentHandle)) {
+      const groups = await directoryHandleGroups(supportedFiles.map((entry) => entry.parentHandle || null));
+      const ids = [session.sourceId];
+      for (const [parent, group] of groups) sourceIds.set(parent, ids[group] ||= crypto.randomUUID());
+    }
     session.requestedParallelism = importParallelism();
     const workerCount = Math.min(supportedFiles.length, session.requestedParallelism);
     session.parallelism = workerCount;
@@ -913,12 +941,13 @@ async function importFiles(files) {
         const entry = { ...descriptor, file, relativePath: descriptor.relativePath || file.name };
         showProcessing({ kind: "import", state: session.paused ? "paused" : "running", total: session.total, completed: session.completed, current: entry.relativePath });
         const stagedSource = Boolean(session.catalogId && session.sourceKind === "browser-files" && entry.fileHandle && session.importIntent !== "restore");
-        if (stagedSource) await rememberProjectSource(session.catalogId, entry.fileHandle, null, session.sourceId, clientKey, entry.relativePath);
+        const sourceId = sourceIds.get(entry.parentHandle || null) || session.sourceId;
+        if (stagedSource) await rememberProjectSource(session.catalogId, entry.fileHandle, null, sourceId, clientKey, entry.relativePath, entry.parentHandle);
         let data;
-        try { data = await importSingleFile(entry, clientKey, session.catalogId, session.sourceId, session.sourceKind, session.importIntent, session); }
+        try { data = await importSingleFile(entry, clientKey, session.catalogId, sourceId, session.sourceKind, session.importIntent, session); }
         catch (error) {
           if (stagedSource && Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {
-            await forgetPendingProjectSource(session.catalogId, session.sourceId, clientKey);
+            await forgetPendingProjectSource(session.catalogId, sourceId, clientKey);
           }
           if (!isCurrentCatalogEpoch(session.epoch) || state.importSession !== session) return;
           if (isFileLocalImportFailure(error)) {
@@ -931,7 +960,7 @@ async function importFiles(files) {
         }
         if (!isCurrentCatalogEpoch(session.epoch) || state.importSession !== session) return;
         if (!session.catalogId && data.catalogId) session.catalogId = data.catalogId;
-        const result = { entry, clientKey, data, sourceId: session.sourceId };
+        const result = { entry, clientKey, data, sourceId };
         // Keep source access for each committed upload, including a later
         // cancellation or an unrelated upload failure.
         await rememberImportedSource(result, session);

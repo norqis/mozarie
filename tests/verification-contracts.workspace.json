@@ -335,7 +335,8 @@
       "status": "automated",
       "testIds": [
         "node:tests/test_import_picker_e2e.cjs::import picker browser coverage",
-        "node:tests/test_import_drop_contract.cjs::drop keeps native handles, nested relative paths, and each immediate parent"
+        "node:tests/test_import_drop_contract.cjs::drop keeps native handles, nested relative paths, and each immediate parent",
+        "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::browser file imports bind each parent to a stable source through parallel upload and restore"
       ]
     },
     {
