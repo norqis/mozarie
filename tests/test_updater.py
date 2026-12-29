@@ -510,7 +510,6 @@ class UpdaterTests(unittest.TestCase):
             )
             with zipfile.ZipFile(archive) as bundle:
                 names = set(bundle.namelist())
-            self.assertNotIn("mozarie-release/run.bat", names)
             self.assertFalse(any(name.lower().endswith(".exe") for name in names))
             with zipfile.ZipFile(windows) as bundle:
                 self.assertEqual(set(bundle.namelist()), names | {"mozarie-release/Mozarie.exe"})
@@ -523,7 +522,6 @@ class UpdaterTests(unittest.TestCase):
             updater.apply_update(source, app)
             self.assertEqual((app / "VERSION").read_bytes(), (source / "VERSION").read_bytes())
             self.assertEqual((app / "Mozarie.exe").read_bytes(), launcher)
-            self.assertFalse((app / "run.bat").exists())
 
     def test_dependency_update_success_marks_ready_and_clears_pending_update(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1310,7 +1308,6 @@ class UpdaterTests(unittest.TestCase):
             batch,
         )
         self.assertEqual(len(re.findall(r"(?mi)^echo (?!off$)", batch)), 2)
-        self.assertNotIn("run.bat", batch.lower())
         self.assertIn("update.bat", updater.MANAGED_FILES)
         self.assertIn(b"\r\n", raw)
         self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))

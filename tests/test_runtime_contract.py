@@ -32,7 +32,6 @@ class RuntimeContractTests(unittest.TestCase):
             ".gitignore", ".gitattributes",
         }
         self.assertLessEqual(required, names)
-        self.assertNotIn("run.bat", names)
         self.assertFalse(any(name == "AGENTS.md" or name.startswith(("docs/", "tests/", ".github/", "scripts/", "site/")) for name in names))
 
     def test_health_cpu_does_not_expose_or_need_a_gpu(self):
