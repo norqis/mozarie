@@ -3131,7 +3131,7 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
   await click("settingsTabDisplay");
   for (const [id, value] of [["settingsApplyColor", "#113355"], ["settingsExcludeColor", "#335511"], ["settingsOpacity", "0.7"], ["settingsMosaicPreview", true], ["settingsExcludeForcedDefault", true]]) await input(id, value);
   await click("settingsTabShortcuts"); await input("settingsShortcutsEnabled", true);
-  await click("settingsTabConfirm"); for (const id of ["confirmClearMasks", "confirmClearCatalog", "confirmRemoveImage", "confirmCandidateDelete", "confirmCandidateRoleDelete", "confirmOverwriteSource", "confirmDeleteSourceAfterCopy"]) await input(id, true);
+  await click("settingsTabConfirm"); for (const id of ["confirmClearMasks", "confirmClearCatalog", "confirmRemoveImage", "confirmCandidateDelete", "confirmCandidateRoleDelete", "confirmOverwriteSource", "confirmDeleteSourceAfterCopy", "confirmExitApp"]) await input(id, true);
   await click("settingsTabInfo"); await click("checkUpdateButton");
   if (await page.locator("#confirmDialog").evaluate((dialog) => dialog.open)) await page.locator("#confirmDialog").press("Escape");
   await click("settingsResetButton"); await page.locator("#settingsTabGeneral").click();

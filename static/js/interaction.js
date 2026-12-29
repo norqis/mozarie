@@ -92,7 +92,8 @@ let pendingConfirmationFinish = null;
 function confirmAction(title, message, key = null, onConfirm = null, options = null) {
   const newConfirmation = new Set(["candidateDelete", "candidateRoleDelete", "overwriteSource", "deleteSourceAfterCopy"]);
   const dialog = $("#confirmDialog");
-  if (!dialog.open) pendingConfirmationFinish?.();
+  if (dialog.open) return Promise.resolve(false);
+  pendingConfirmationFinish?.();
   const accept = () => { try { onConfirm?.(); } catch { /* The caller turns a failed preflight into a normal per-image failure. */ } };
   if (key && (newConfirmation.has(key) ? state.settings?.confirmations?.[key] !== true : state.settings?.confirmations?.[key] === false)) {
     accept(); return Promise.resolve(true);
@@ -111,7 +112,9 @@ function confirmAction(title, message, key = null, onConfirm = null, options = n
       $("#confirmAccept").removeEventListener("click", accept);
       dialog.removeEventListener("close", finish);
       const wasAccepted = dialog.returnValue === "confirm";
-      if (wasAccepted && key && $("#confirmNeverShow").checked && state.settings) {
+      if (wasAccepted && options?.onNeverShow && $("#confirmNeverShow").checked) {
+        options.onNeverShow();
+      } else if (wasAccepted && key && $("#confirmNeverShow").checked && state.settings) {
         state.settings.confirmations = { ...state.settings.confirmations, [key]: false };
         void api("/api/settings?status=0", { method: "POST", body: JSON.stringify(state.settings) }).then((data) => {
           state.settings = data.settings;
@@ -126,7 +129,7 @@ function confirmAction(title, message, key = null, onConfirm = null, options = n
     $("#confirmAccept").addEventListener("click", accept, { once: true });
     dialog.addEventListener("close", finish);
     showModalFromInvoker(dialog);
-    if (state.saveStarting) {
+    if (state.saveStarting || key === "exitApp") {
       for (const control of dialog.querySelectorAll("button, input, select, textarea")) {
         if (control.dataset.disabledByLock !== "true") continue;
         control.disabled = false;
@@ -135,6 +138,37 @@ function confirmAction(title, message, key = null, onConfirm = null, options = n
     }
   });
 }
+function bindDesktopExit() {
+  const webview = window.chrome?.webview;
+  if (!webview?.postMessage) return;
+  let pending = false;
+  webview.addEventListener("message", async ({ data }) => {
+    if (data?.type !== "mozarie-exit-request" || pending) return;
+    pending = true;
+    let approved = false;
+    try {
+      let neverShow = false;
+      if (!await confirmAction(t("confirm.exitApp.title"), t("confirm.exitApp.message"), "exitApp", null, {
+        acceptLabel: t("confirm.exitApp.accept"), neutral: true, onNeverShow: () => { neverShow = true; },
+      })) return;
+      await flushAllImageMutations();
+      await flushAllWorkspaceMutations();
+      if (neverShow) {
+        const settings = { confirmations: { exitApp: false } };
+        const saved = await api("/api/settings?status=0", { method: "POST", body: JSON.stringify(settings) });
+        state.settings = saved.settings;
+      }
+      approved = true;
+    } catch (error) {
+      showUserError(error);
+    } finally {
+      pending = false;
+      webview.postMessage({ type: "mozarie-exit-result", id: data.id, approved });
+    }
+  });
+  webview.postMessage({ type: "mozarie-exit-ready" });
+}
+
 function confirmationRequired(key) {
   const newConfirmation = new Set(["candidateDelete", "candidateRoleDelete", "overwriteSource", "deleteSourceAfterCopy"]);
   return newConfirmation.has(key) ? state.settings?.confirmations?.[key] === true : state.settings?.confirmations?.[key] !== false;

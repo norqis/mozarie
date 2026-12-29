@@ -18,6 +18,19 @@ def default_settings() -> dict:
 
 
 class SettingsTests(unittest.TestCase):
+    def test_exit_confirmation_defaults_on_and_persists_opt_out(self):
+        defaults = default_settings()
+        self.assertIs(defaults["confirmations"]["exitApp"], True)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            (root / "config/defaults.json").write_text(json.dumps(defaults), encoding="utf-8")
+            del defaults["confirmations"]["exitApp"]
+            self.assertIs(validate_settings(defaults)["confirmations"]["exitApp"], True)
+            store = SettingsStore(root)
+            store.save({"confirmations": {"exitApp": False}})
+            self.assertIs(SettingsStore(root).load()["confirmations"]["exitApp"], False)
+
     def test_image_filters_default_round_trip_and_validate_tokens(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); config = root / "config"; config.mkdir()

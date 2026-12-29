@@ -875,7 +875,7 @@ function applyBusyControlLock(controls, busyLocked, confirmDialog) {
   for (const control of controls) {
     if ((["applyPauseButton", "applyCancelButton"].includes(control.id) && state.applyRunning)
       || (["processingPauseButton", "processingCancelButton"].includes(control.id) && state.processing)
-      || control.id === "errorDialogClose" || (state.saveStarting && confirmDialog.open && confirmDialog.contains(control))
+      || control.id === "errorDialogClose" || (confirmDialog.open && confirmDialog.contains(control))
       || (canEditSavePreferences && (control.matches("[data-apply-image-filter]") || (control.closest("#applySettings, #singleSaveSettings") && !control.closest(".output-directory-row"))))) continue;
     if (!control.disabled) control.dataset.disabledByLock = "true";
     control.disabled = true;

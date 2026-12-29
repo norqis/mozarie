@@ -1960,9 +1960,11 @@
       "sourceIds": [
         "ED-129"
       ],
-      "observation": "画像を全体表示より小さくして、余白からモザイク、除外、塗りつぶし、境界矩形、4点境界、境界ブラシを各1回開始する。続けて画像内から外へドラッグする → 余白からの開始は筆跡・塗りつぶし・境界点・Undo履歴を作らない",
+      "observation": "余白からのモザイク・除外と両消しゴム、境界矩形・境界ブラシのドラッグは画像と重なる部分だけを編集する。重ならなければ筆跡・境界・Undo履歴を作らず、バケツと4点境界は余白クリックを無視する",
       "status": "automated",
       "testIds": [
+        "node:tests/test_editor_direct_observations_e2e.cjs::direct editor boundary and gesture observations > ED-129.1 drags from empty margins edit only the intersection with the image",
+        "node:tests/app/test_startup_catalog_and_detection_controls.cjs::application startup, catalog state, and detection controls",
         "node:tests/test_editor_masks_behavior.cjs::editor masks, fill, candidates, and history",
         "node:tests/test_import_picker_e2e.cjs::import picker browser coverage"
       ]
@@ -2159,9 +2161,10 @@
       "sourceIds": [
         "ED-105"
       ],
-      "observation": "モザイク・除外の囲みツールは途中で離しても始点終点を直線で閉じて適用する。確定前の半透明プレビュー、Escとpointercancelの取消は元のマスクを保持する。",
+      "observation": "モザイク・除外の囲みツールは画像外も含めて始点終点を直線で閉じ、画像内だけに適用する。確定前の半透明プレビュー、Escとpointercancelの取消は元のマスクを保持する。",
       "status": "automated",
       "testIds": [
+        "node:tests/editor/test_area_fill_e2e.cjs::enclosures clip diagonal edges after closing off-image endpoints",
         "python:tests.test_area_fill_live_browser.LiveAreaFillBrowserTests.test_freehand_auto_closes_and_cancel_leaves_both_role_masks_and_history_unchanged",
         "node:tests/editor/test_area_fill_e2e.cjs::enclosure previews closes an unfinished stroke and cancels without changes"
       ]

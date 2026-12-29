@@ -1253,7 +1253,7 @@ function completeManualStroke() {
   state.activeStroke = null;
   if (!stroke?.points?.length || !isProcessableImage(currentRecord())) return;
   if (stroke.tool === "brush") {
-    // The initial brush footprint intersects the image even when its center is outside.
+    // A stroke starts once a brush stamp or segment reaches the image.
     state.manualMaskPresent = true;
     if (!state.manualExclusionForced) refreshManualLayerPresence("exclusion");
   }

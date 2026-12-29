@@ -28,6 +28,85 @@ async function withSettingsPage(run) {
   }
 }
 
+test("desktop exit waits for confirmation and saved preference before closing", { timeout: 60000 }, async () => {
+  await withSettingsPage(async (page, fixture) => {
+    await page.locator("#settingsTabConfirm").click();
+    assert.equal(await page.locator("#confirmExitApp").isChecked(), true);
+    await page.addInitScript(() => {
+      window.__mozarieNativeDrop = sessionStorage.getItem("desktop") === "true";
+      window.exitMessages = [];
+      window.chrome ??= {};
+      window.chrome.webview = new EventTarget();
+      window.chrome.webview.postMessage = message => window.exitMessages.push(message);
+    });
+    async function launch() {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => state.settings && state.images.length === 2 &&
+        window.exitMessages.some(message => message.type === "mozarie-exit-ready"));
+    }
+    const request = id => page.evaluate(id => {
+      window.chrome.webview.dispatchEvent(new MessageEvent("message", { data: { type: "mozarie-exit-request", id } }));
+    }, id);
+    const results = () => page.evaluate(() => window.exitMessages.filter(message => message.type === "mozarie-exit-result"));
+    async function expectResult(id, approved) {
+      await page.waitForFunction(id => window.exitMessages.some(message => message.id === id), id);
+      assert.deepEqual((await results()).filter(message => message.id === id), [{ type: "mozarie-exit-result", id, approved }]);
+    }
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.evaluate(async () => { await appStartup; sessionStorage.setItem("desktop", "true"); });
+    await request("browser");
+    assert.deepEqual(await page.evaluate(() => window.exitMessages), []);
+    assert.equal(await page.locator("#confirmDialog").isVisible(), false);
+    await launch();
+    await request("cancel");
+    await page.locator("#confirmNeverShow").check();
+    await request("cancel");
+    await page.locator("#confirmCancel").click();
+    await expectResult("cancel", false);
+    assert.equal(fixture.settingsPayloads.length, 0);
+
+    fixture.failNextSettingsSave();
+    await request("failed");
+    await page.locator("#confirmNeverShow").check();
+    await page.locator("#confirmAccept").click();
+    await expectResult("failed", false);
+    await page.locator("#errorDialogClose").click();
+
+    await request("accept");
+    await page.locator("#confirmDialog").waitFor();
+    assert.equal(await page.locator("#confirmNeverShow").isChecked(), false);
+    await page.locator("#confirmNeverShow").check();
+    const pending = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/settings?status=0"));
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/settings?status=0", async route => { await gate; await route.continue(); }, { times: 1 });
+    try {
+      await page.locator("#confirmAccept").click();
+      assert.equal((await pending).postDataJSON().confirmations.exitApp, false);
+      assert.deepEqual((await results()).map(message => message.id), ["cancel", "failed"]);
+    } finally {
+      release();
+    }
+    await expectResult("accept", true);
+    await launch();
+    await request("disabled");
+    await expectResult("disabled", true);
+    assert.equal(await page.locator("#confirmDialog").isVisible(), false);
+
+    await page.locator("#settingsButton").click();
+    await page.locator("#settingsTabConfirm").click();
+    assert.equal(await page.locator("#confirmExitApp").isChecked(), false);
+    await page.locator("#confirmExitApp").check();
+    await page.locator("#settingsSaveButton").click();
+    await page.waitForFunction(() => state.settings.confirmations.exitApp === true);
+    await launch();
+    await request("enabled");
+    await page.locator("#confirmAccept").click();
+    await expectResult("enabled", true);
+  });
+});
+
 test("SD-001 settings dialog exposes its tabs and footer actions", { timeout: 60000 }, async () => {
   await withSettingsPage(async (page) => {
     assert.equal(await page.locator(".settings-tab").count(), 6);

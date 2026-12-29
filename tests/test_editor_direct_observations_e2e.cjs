@@ -185,7 +185,8 @@ test("direct editor boundary and gesture observations", { timeout: 150000 }, asy
       await setup(page, fixture.url, 80);
       await page.locator("#brushSize").fill("30");
       await page.locator("#brushSize").dispatchEvent("input");
-      await page.locator(selector).click();
+      if (["#rectangleTool", "#boundaryBrushTool"].includes(selector)) await selectBoundaryTool(page, selector);
+      else await page.locator(selector).click();
       await page.evaluate(() => {
         Object.assign(state.view, { x: 90, y: 170, scale: 2 });
         if (state.tool === "mosaic_eraser" || state.tool === "exclude_eraser") {
@@ -197,11 +198,39 @@ test("direct editor boundary and gesture observations", { timeout: 150000 }, asy
       });
     }
 
+    const edgeBrushes = [
+      ["#brushTool", "add", 255], ["#eraserTool", "exclusion", 255],
+      ["#mosaicEraserTool", "add", 0], ["#excludeEraserTool", "exclusionErase", 255],
+    ];
+
+    await t.test("ED-129.1 drags from empty margins edit only the intersection with the image", async () => {
+      for (const [selector, layer, painted] of edgeBrushes) {
+        await setupEdgeBrush(selector);
+        const before = await layerSnapshot(page);
+        await drag(page, [{ x: -30, y: 10 }, { x: -25, y: 60 }]);
+        assert.deepEqual(await layerSnapshot(page), before, selector + " misses leave masks and history intact");
+        await drag(page, [{ x: -30, y: 5 }, { x: 40, y: 75 }]);
+        assert.equal(await layerAlpha(page, layer, 0, 35), painted, selector + " reaches the crossing");
+        assert.equal(await layerAlpha(page, layer, 0, 5), 255 - painted, selector + " does not snap to the edge");
+        assert.equal(await layerAlpha(page, layer, 40, 75), painted);
+        assert.equal((await layerSnapshot(page)).historyIndex, 1);
+        await page.locator("#undoButton").click();
+        await page.waitForFunction(() => state.historyIndex === 0);
+        assert.deepEqual(await layerSnapshot(page), { ...before, history: before.history + 1 });
+      }
+      for (const selector of ["#rectangleTool", "#boundaryBrushTool"]) {
+        await setupEdgeBrush(selector);
+        await drag(page, [{ x: -30, y: 10 }, { x: -25, y: 60 }]);
+        assert.equal(await page.evaluate(() => state.boundaryDrafts.length), 0);
+        await drag(page, [{ x: -30, y: 10 }, { x: 40, y: 60 }]);
+        const roi = await page.evaluate(() => state.boundaryDrafts.at(-1)?.roi);
+        assert.equal(roi?.left, 0, selector);
+        assert.ok(roi.right >= 40 && roi.right <= 80 && roi.bottom >= 60 && roi.bottom <= 80);
+      }
+    });
+
     await t.test("ED-025.1 outside brush clicks clip the disk without moving its center", async () => {
-      for (const [selector, layer, painted] of [
-        ["#brushTool", "add", 255], ["#eraserTool", "exclusion", 255],
-        ["#mosaicEraserTool", "add", 0], ["#excludeEraserTool", "exclusionErase", 255],
-      ]) {
+      for (const [selector, layer, painted] of edgeBrushes) {
         await setupEdgeBrush(selector);
         const before = await layerSnapshot(page);
         await clickImage(page, -20, 40);

@@ -108,6 +108,7 @@
     "candidateDelete": true,
     "candidateRoleDelete": true,
     "overwriteSource": true,
-    "deleteSourceAfterCopy": true
+    "deleteSourceAfterCopy": true,
+    "exitApp": true
   }
 }

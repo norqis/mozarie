@@ -88,6 +88,22 @@ test('enclosure previews closes an unfinished stroke and cancels without changes
   await page.evaluate(() => { state.processing=null; updateActionButtons(); });
   for(const id of ['mosaicAreaBucketTool','mosaicEncloseTool','excludeAreaBucketTool','excludeEncloseTool','areaReplaceExisting']) assert.equal(await page.locator('#'+id).isEnabled(),true);
 }));
+test('enclosures clip diagonal edges after closing off-image endpoints', async () => scenario(async ({page,calls,path}) => {
+  await page.evaluate(() => { Object.assign(state.view, {x:100,y:100,scale:3}); renderNow(); });
+  for (const [selector,role] of [['#mosaicEncloseTool','apply'],['#excludeEncloseTool','exclude']]) {
+    await page.locator(selector).click();
+    const before = calls.length;
+    await path([[-25,10],[-5,40],[-25,70]]);
+    assert.equal(calls.length,before,'an entirely outside triangle submits nothing');
+    await path([[-20,10],[40,40],[-20,70]]);
+    assert.equal(calls.length,before+1,role);
+    const request = calls.at(-1);
+    assert.equal(request.role,role);
+    const contains = (x,y) => request.spans.some((row,i,a) => i%3===0 && row===y && a[i+1]<=x && x<a[i+2]);
+    assert.ok(contains(0,24) && contains(0,56) && contains(30,40));
+    assert.ok(!contains(0,14) && !contains(0,66),'neither outside endpoint snaps to the image edge');
+  }
+}));
 test('area work cancels before commit and keeps controls locked until a sent commit completes', { timeout:60000 }, async () => scenario(async ({page,calls,coords,path}) => {
   await page.locator('#mosaicAreaBucketTool').click();
   await page.evaluate(() => {

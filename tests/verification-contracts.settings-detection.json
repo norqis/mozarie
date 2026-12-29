@@ -213,6 +213,8 @@
       "observation": "起動URLのブラウザーを開く",
       "status": "automated",
       "testIds": [
+        "python:tests.test_config.SettingsTests.test_exit_confirmation_defaults_on_and_persists_opt_out",
+        "node:tests/test_settings_dialog_e2e.cjs::desktop exit waits for confirmation and saved preference before closing",
         "python:tests.test_desktop_launcher.DesktopLauncherTests.test_window_close_releases_server_and_maintenance_lock_for_restart",
         "python:tests.test_desktop_launcher.DesktopLauncherTests.test_window_close_during_update_leaves_shutdown_to_updater",
         "python:tests.test_desktop_launcher.ManagedDesktopTests.test_saved_browser_preferences_do_not_disable_managed_window",
