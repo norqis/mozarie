@@ -15,15 +15,25 @@ Mozarie is a local Windows app for detecting, reviewing, editing, and saving mos
 
 ## Installation
 
-### Requirements
+1. Download the [Windows package (mozarie-windows.zip)](https://github.com/norqis/mozarie/releases/latest/download/mozarie-windows.zip) and extract it to a writable folder.
+2. Open `Mozarie.exe` in that folder. On first launch, choose NVIDIA GPU, AMD / Intel GPU, or CPU and click **セットアップ開始** (Start setup).
+3. Choose a primary model in **Settings > Detection** when the dedicated window opens. For subsequent launches, open `Mozarie.exe`.
 
-- Windows
+You need 64-bit Windows and an internet connection for setup. Mozarie installs Python and Microsoft Edge WebView2 if needed. Downloads can reach several GB depending on your choice. On first use and when the window component changes, Mozarie downloads the WebView2 SDK from NuGet, verifies its SHA-256 hash, and caches the required files in `%LOCALAPPDATA%\Mozarie`.
+
+Drop an image into the dedicated window to overwrite it without selecting its parent folder again. **Changing the extension in overwrite mode replaces the original file with the new file.**
+
+If you used the in-app updater in an older release, run `run.bat` once to create `Mozarie.exe` in the same folder. The `mozarie.zip` update package supports older versions.
+
+<details>
+<summary>Legacy setup and launch with batch files</summary>
+
 - 64-bit Python (Python Launcher `py`)
   - NVIDIA/CUDA: Python 3.11–3.14
   - AMD/DirectML: Python 3.11 or 3.12
   - CPU: Python 3.11 or 3.12
 
-### Setup
+#### Setup
 
 ```powershell
 .\setup.bat
@@ -48,19 +58,15 @@ Do not mix the CUDA and DirectML ONNX Runtime packages in the same `.venv`. If a
 
 `run.bat` does not start when its `.venv` setup information is missing; run `setup.bat` again.
 
-### Run
+#### Run
 
 ```powershell
 .\run.bat
 ```
 
-On Windows, automatic launch opens a dedicated window with a separate browser profile. On first use and when the window component changes, Mozarie downloads the WebView2 SDK from NuGet, verifies its SHA-256 hash, and caches the required files in `%LOCALAPPDATA%\Mozarie`.
-
-Drop an image into this window to overwrite it without selecting its parent folder again. **Changing the extension in overwrite mode replaces the original file with the new file.** If the window is unavailable, Mozarie opens your usual browser, which may require folder selection depending on its permissions.
-
 Use `.\run.bat --browser` to open your usual browser. Use the same browser profile and port as before to access existing file permissions and recover pending saves.
 
-After the first start, choose a primary model in **Settings > Detection**.
+</details>
 
 ## Models
 
@@ -88,7 +94,7 @@ Select models with **Browse** in **Settings > Detection**.
 
 > **About `.pt` files:** PyTorch `.pt` files, including NTD files, can execute code through pickle while loading, so do not run a `.pt` obtained from any source other than those listed here.
 
-After running `setup.bat`, open PowerShell in the Mozarie folder and run the conversion command.
+After setup, open PowerShell in the Mozarie folder and run the conversion command.
 
 Convert NTD11:
 
@@ -117,11 +123,15 @@ Set one or more workers for automatic detection on GPU or CPU. The number of sel
 
 Hide does not delete the source image or its candidates, manual edits, or review state. A hidden image cannot start detection, saving, or mask export; show it again before editing or exporting it.
 
+Deleting a project keeps the original files by default. **If you also choose to delete the image files**, Mozarie permanently removes the project's originals from disk, including hidden images and files used by other projects.
+
 For GPU processing, select a GPU in **Settings > Detection**. CPU assists unsupported operators. Mozarie does not automatically retry on CPU when GPU initialization or execution fails. If GPU memory runs out, close other GPU apps or switch to CPU.
 
 ## Updates
 
-Use **Check for updates** in Settings or run `update.bat`. Close Mozarie before applying an update. Your settings, models, and working images remain in place. If an update fails after dependencies change, run `update.bat` again to resume the same release.
+Open **Settings > Info > Check for updates**. If a new version is available, select **Update**, then **Download and verify**. After verification, choose **Exit and update**. Mozarie closes and restarts automatically when the update finishes. Your settings, models, and working images stay in place.
+
+If you launched with `run.bat`, restart Mozarie manually after the update. You can also close Mozarie and run `update.bat`.
 
 ## Troubleshooting
 

@@ -2409,6 +2409,11 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
       assert.equal(after.dialogs.errorDialog, false, "loadFolderButton completes without a user error");
     },
     settingsButton: dialog("settingsDialog", true, "settingsButton"), updateToast: dialog("settingsDialog", true, "updateToast"),
+    updateToastClose: (before, after) => {
+      assert.equal(before.popovers.updateNotification, true);
+      assert.equal(after.popovers.updateNotification, false);
+      assert.equal(after.dialogs.settingsDialog, false);
+    },
     batchMoreButton: (before, after) => assert.equal(after.popovers.batchMoreMenu, true, "batchMoreButton must open the batch menu"),
     galleryFilterButton: (before, after) => assert.equal(after.popovers.galleryFilterMenu, true, "galleryFilterButton must open its filter menu"),
     clearAllMasksButton: dialog("confirmDialog", true, "clearAllMasksButton"), clearCatalogButton: dialog("confirmDialog", true, "clearCatalogButton"),
@@ -3089,6 +3094,7 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
   await input("singleSaveOutputFormat", "png"); await input("singleSaveRemoveSaved", true);
   assert.equal(await page.locator("#singleSaveRemoveSaved").isChecked(), true, "single list removal can be enabled");
   await input("singleSaveRemoveSaved", false); assert.equal(await page.locator("#singleSaveRemoveSaved").isChecked(), false, "single list removal can be disabled"); await click("singleSaveCloseButton");
+  await click("updateToastClose");
   await click("settingsButton");
   for (const id of ["settingsTabGeneral", "settingsTabModels", "settingsTabDisplay", "settingsTabShortcuts", "settingsTabConfirm", "settingsTabInfo"]) await click(id);
   await click("settingsTabGeneral");

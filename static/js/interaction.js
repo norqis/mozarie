@@ -366,21 +366,28 @@ function beginBrowserDeletePermissionRequests(images) {
     });
   };
 }
-async function browserDeleteHandle(entry, image, requestPermission = false) {
+async function checkedBrowserDeleteFile(entry, image, requestPermission = false) {
+  const handle = entry.parentHandle || entry.fileHandle;
   const options = { mode: "readwrite" };
-  let permission = await entry.parentHandle.queryPermission?.(options);
-  if (permission && permission !== "granted" && requestPermission && entry.parentHandle.requestPermission) {
+  let permission = await handle.queryPermission?.(options);
+  if (permission && permission !== "granted" && requestPermission && handle.requestPermission) {
     // Recovered IDB handles survive a restart but their write grant may not.
     // When resume runs from a user action the browser can ask again; otherwise
     // retain the durable operation for that explicit retry.
-    permission = await entry.parentHandle.requestPermission(options);
+    permission = await handle.requestPermission(options);
   }
   if (permission && permission !== "granted") throw codedError("source_permission_denied");
-  const resolved = await entry.parentHandle.getFileHandle(entry.name);
-  if (resolved.isSameEntry && !await resolved.isSameEntry(entry.fileHandle)) throw codedError("stale_asset");
+  const resolved = entry.parentHandle ? await entry.parentHandle.getFileHandle(entry.name) : entry.fileHandle;
+  if (!entry.parentHandle && !resolved.remove) throw codedError("source_action_unavailable");
+  if (entry.fileHandle && resolved.isSameEntry && !await resolved.isSameEntry(entry.fileHandle)) throw codedError("stale_asset");
   const file = await resolved.getFile();
   if (file.size !== image.sizeBytes || Math.round(file.lastModified) * 1_000_000 !== image.mtimeNs) throw codedError("stale_asset");
-  await entry.parentHandle.removeEntry(entry.name);
+  return resolved;
+}
+async function browserDeleteHandle(entry, image, requestPermission = false) {
+  const file = await checkedBrowserDeleteFile(entry, image, requestPermission);
+  if (entry.parentHandle) await entry.parentHandle.removeEntry(entry.name);
+  else await file.remove();
 }
 async function preflightBrowserSourceDelete(images, permissionFailures = []) {
   const ready = []; const failed = [];
@@ -391,12 +398,7 @@ async function preflightBrowserSourceDelete(images, permissionFailures = []) {
       if (blocked.has(image.id)) throw codedError(blocked.get(image.id).reason);
       if (!sourceCanDelete(image)) throw codedError("source_action_unavailable");
       const entry = browserDeleteEntry(image); if (!entry) throw codedError("source_action_unavailable");
-      const directoryPermission = await entry.parentHandle.queryPermission?.({ mode: "readwrite" });
-      if (directoryPermission && directoryPermission !== "granted") throw codedError("source_permission_denied");
-      const resolved = await entry.parentHandle.getFileHandle(entry.name);
-      if (resolved.isSameEntry && !await resolved.isSameEntry(entry.fileHandle)) throw codedError("stale_asset");
-      const file = await resolved.getFile();
-      if (file.size !== image.sizeBytes || Math.round(file.lastModified) * 1_000_000 !== image.mtimeNs) throw codedError("stale_asset");
+      await checkedBrowserDeleteFile(entry, image);
       ready.push(image);
     } catch (error) { failed.push({ imageId: image.id, reason: error?.code || "source_delete_failed" }); }
   }

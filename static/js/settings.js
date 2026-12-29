@@ -814,7 +814,9 @@ async function startUpdate() {
   try {
     await api("/api/update/prepare", { method: "POST", body: JSON.stringify({}) });
     $("#updateStatus").textContent = t("update.ready");
-    if (!await confirmAction(t("update.ready"), t("update.readyMessage"), null, null,
+    const desktop = globalThis.__mozarieDesktopLauncher === true;
+    const message = desktop ? t("update.desktopReadyMessage") : t("update.readyMessage");
+    if (!await confirmAction(t("update.ready"), message, null, null,
       { acceptLabel: t("update.exitAndInstall"), neutral: true, hideNeverShow: true })) {
       await api("/api/update/cancel", { method: "POST", body: JSON.stringify({}) });
       $("#updateStatus").textContent = t("update.cancelled");
@@ -822,7 +824,7 @@ async function startUpdate() {
       return;
     }
     await api("/api/update/start", { method: "POST", body: JSON.stringify({}) });
-    $("#updateStatus").textContent = t("update.starting");
+    $("#updateStatus").textContent = desktop ? t("update.desktopStarting") : t("update.starting");
   } catch (error) {
     $("#updateStatus").textContent = t("update.prepareFailed");
     button.disabled = false; button.textContent = t("update.start");

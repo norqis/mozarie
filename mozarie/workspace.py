@@ -896,6 +896,13 @@ class WorkspaceStore:
             db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
                        (f"catalog_order:{catalog_id}", json.dumps(image_ids)))
 
+    def project_deletion_images(self, catalog_id: str) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute("""SELECT image_id AS id, source_id AS sourceId, relative_path AS relativePath,
+                size_bytes AS sizeBytes, mtime_ns AS mtimeNs, source_blocked AS blocked
+                FROM images WHERE catalog_id=? ORDER BY image_id""", (catalog_id,)).fetchall()
+        return [dict(row) for row in rows]
+
     def project_images(self, catalog_id: str) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute("""SELECT images.image_id,images.relative_path,images.width,images.height,

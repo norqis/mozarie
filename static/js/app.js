@@ -76,6 +76,7 @@ let sameSourceCurrentSourceId = null;
 let sameSourceDirectoryProjectId = null;
 let sameSourceBusy = false;
 let projectDeleteId = "";
+let pendingProjectDelete = null;
 let projectListProjects = new Map();
 let projectExportBusy = new Set();
 let projectListSort = { key: "updated", direction: "desc" };
@@ -645,10 +646,104 @@ async function resumeCurrentProject() {
   finally { endProjectOperation(); }
 }
 
+function renderProjectDeleteChoice() {
+  const remove = $("#projectDeleteImages").checked;
+  $("#projectKeepOriginals").hidden = remove;
+  $("#projectRemoveOriginals").hidden = !remove;
+  $("#projectDeleteConfirm").textContent = t(remove ? "project.deleteWithImages" : "project.deleteConfirm");
+}
+
+async function deleteProjectBrowserImages(projectId, manifest) {
+  const images = manifest.images.filter((image) => image.sourceKind !== "filesystem");
+  if (!images.length) return [];
+  const remembered = canonicalRememberedProjectSources(await rememberedProjectSources(projectId), manifest.sources, images);
+  const files = new Map(remembered.files.map((row) => [`${row.sourceId}\0${row.relativePath}`, row]));
+  const roots = new Map(remembered.directories.map((row) => [row.sourceId, row.handle]));
+  const parents = new Map();
+  const ready = [];
+  // Check the entire set before removing anything. Recheck each file at removal.
+  for (const image of images) {
+    const parts = image.relativePath.split("/");
+    const entry = { name: parts.pop() };
+    try {
+      if (image.sourceKind === "browser-directory") {
+        const key = `${image.sourceId}\0${parts.join("/")}`;
+        if (!parents.has(key)) {
+          let parent = roots.get(image.sourceId);
+          if (!parent) throw codedError("source_action_unavailable");
+          if (parts.length && !await requestProjectSourcePermission(parent, "readwrite")) throw codedError("source_permission_denied");
+          for (const part of parts) parent = await parent.getDirectoryHandle(part);
+          parents.set(key, parent);
+        }
+        entry.parentHandle = parents.get(key);
+      } else {
+        const row = files.get(`${image.sourceId}\0${image.relativePath}`);
+        const live = state.project?.id === projectId ? sourceAccessFor(image.id) : null;
+        entry.fileHandle = live?.fileHandle || row?.handle;
+        entry.parentHandle = live?.fileHandle ? live.parentHandle : row?.parentHandle;
+        if (!entry.fileHandle || entry.fileHandle.name !== entry.name) throw codedError("source_action_unavailable");
+      }
+      entry.fileHandle = await checkedBrowserDeleteFile(entry, image, true);
+      ready.push({ entry, image });
+    } catch (error) {
+      if (error.name !== "NotFoundError") throw error;
+    }
+  }
+  for (const { entry, image } of ready) {
+    try { await browserDeleteHandle(entry, image); }
+    catch (error) { if (error.name !== "NotFoundError") throw error; }
+  }
+  return images.map((image) => image.id);
+}
+
+function projectDeleteRequest(action, payload) {
+  return catalogApi(`/api/project/delete-images/${action}`, payload, { method: "POST", resyncOnFailure: false });
+}
+
+async function deleteProjectWithImages(projectId) {
+  pendingProjectDelete ??= { projectId, deleteToken: crypto.randomUUID() };
+  const operation = pendingProjectDelete;
+  try {
+    if (!operation.deletedImageIds) {
+      const manifest = await projectDeleteRequest("prepare", operation);
+      try {
+        operation.deletedImageIds = await deleteProjectBrowserImages(projectId, manifest);
+      } catch (error) {
+        await projectDeleteRequest("cancel", operation);
+        pendingProjectDelete = null;
+        throw typeof error.code === "string" ? error : codedError("source_delete_failed", {}, error);
+      }
+    }
+    await projectDeleteRequest("commit", operation);
+    pendingProjectDelete = null;
+  } catch (error) {
+    // An unanswered request may have succeeded. Keep the token for retry or explicit cancellation.
+    if (Number.isInteger(error.status) && error.status < 500) pendingProjectDelete = null;
+    throw error;
+  }
+}
+
+async function cancelProjectDelete() {
+  if (projectDeleteBusy) return;
+  if (pendingProjectDelete) {
+    projectDeleteBusy = true;
+    try {
+      await projectDeleteRequest("cancel", pendingProjectDelete);
+      pendingProjectDelete = null;
+    } catch (error) { showUserError(error); return; }
+    finally { projectDeleteBusy = false; }
+  }
+  projectDeleteId = "";
+  $("#projectDeleteDialog").close();
+}
+
 function openProjectDeleteDialog(projectId) {
   const project = projectListProjects.get(projectId) || (state.project?.id === projectId ? state.project : null);
   if (!project) return;
   projectDeleteId = projectId;
+  $("#projectDeleteImages").checked = false;
+  $("#projectDeleteImages").disabled = false;
+  renderProjectDeleteChoice();
   $("#projectDeleteConfirm").disabled = false;
   $("#projectDeleteCancel").disabled = false;
   $("#projectDeleteTarget").textContent = `${t("project.deleteSelected")} ${projectTitle(project)}`;
@@ -661,6 +756,8 @@ async function deleteProject(projectId) {
   if (!projectId || projectDeleteBusy || !beginProjectOperation()) return;
   projectDeleteBusy = true;
   let cleanupIntent = null;
+  const deleteImages = $("#projectDeleteImages").checked;
+  $("#projectDeleteImages").disabled = true;
   $("#projectDeleteConfirm").disabled = true;
   $("#projectDeleteCancel").disabled = true;
   try {
@@ -673,7 +770,8 @@ async function deleteProject(projectId) {
       await flushAllWorkspaceMutations();
     }
     cleanupIntent = await rememberProjectSourceCleanup(projectId);
-    await catalogApi(`/api/project/${encodeURIComponent(projectId)}`, {}, { method: "DELETE" });
+    if (deleteImages) await deleteProjectWithImages(projectId);
+    else await catalogApi(`/api/project/${encodeURIComponent(projectId)}`, {}, { method: "DELETE" });
     await forgetProjectSources(projectId);
     if (deletingCurrentProject) {
       resetCatalog([], ""); state.project = null; state.projectReadOnly = false; state.missingNativeSources = []; renderProjectCurrent(); updateActionButtons();
@@ -702,6 +800,7 @@ async function deleteProject(projectId) {
   finally {
     projectDeleteBusy = false;
     if ($("#projectDeleteDialog").open) {
+      $("#projectDeleteImages").disabled = Boolean(pendingProjectDelete);
       $("#projectDeleteConfirm").disabled = false;
       $("#projectDeleteCancel").disabled = false;
     }
@@ -827,8 +926,9 @@ function bindEvents() {
   $("#projectComplete").addEventListener("click", () => { void (async () => { if (state.projectOperationPending || !await confirmAction(t("project.complete"), t("project.completeConfirm")) || !beginProjectOperation()) return; try { await flushAllImageMutations(); await flushAllWorkspaceMutations(); await catalogApi("/api/project/complete", {}, { method: "POST" }); resetCatalog([], ""); state.project = null; state.projectReadOnly = false; state.missingNativeSources = []; $("#projectDialog").close(); } catch (error) { showUserError(error); } finally { endProjectOperation(); } })(); });
   $("#projectNameCancel").addEventListener("click", () => { if (!state.projectOperationPending) $("#projectNameDialog").close(); });
   $("#projectNameDialog").addEventListener("cancel", (event) => { if (state.projectOperationPending) event.preventDefault(); });
-  $("#projectDeleteCancel").addEventListener("click", () => { if (projectDeleteBusy) return; projectDeleteId = ""; $("#projectDeleteDialog").close(); });
-  $("#projectDeleteDialog").addEventListener("cancel", (event) => { if (projectDeleteBusy) event.preventDefault(); });
+  $("#projectDeleteImages").addEventListener("change", renderProjectDeleteChoice);
+  $("#projectDeleteCancel").addEventListener("click", cancelProjectDelete);
+  $("#projectDeleteDialog").addEventListener("cancel", (event) => { event.preventDefault(); void cancelProjectDelete(); });
   $("#projectDeleteConfirm").addEventListener("click", () => { void deleteProject(projectDeleteId); });
   $("#projectNameForm").addEventListener("submit", (event) => { event.preventDefault(); void (async () => {
     if (projectNameMode === "import" && !currentImportProjectSuggestion()) { $("#projectNameDialog").close(); return; }

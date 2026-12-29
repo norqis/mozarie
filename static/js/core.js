@@ -978,7 +978,7 @@ function updateActionButtons() {
       "singleViewButton", "compareViewButton", "fitButton", "mosaicPreviewButton", "previousImageButton", "nextImageButton",
       "overviewButton", "overviewSmallerButton", "overviewLargerButton", "galleryFilterButton", "overviewFilterButton", "collapseGalleryButton", "collapseInspectorButton", "settingsButton", "settingsCloseButton", "errorDialogClose",
       "closeOverviewButton", "overviewQuery", "overviewFolder", "sourceMismatchCancel", "detectCancelButton",
-      "projectDeleteCancel", "projectDeleteConfirm", "copyImagePathMenuItem",
+      "projectDeleteCancel", "projectDeleteConfirm", "projectDeleteImages", "copyImagePathMenuItem",
     ]);
     const availableInReadOnlyControls = new Set([
       ...document.querySelectorAll(".gallery-item, .overview-item, [data-gallery-filter], [data-overview-filter], .project-table [data-project-action], .project-sort-button, [data-candidate-display-toggle], [data-candidate-effective-toggle], [data-candidate-display-id], [data-candidate-effective-id]"),

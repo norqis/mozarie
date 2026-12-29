@@ -133,7 +133,7 @@ def diagnose_runtime(device: str = "gpu", gpu_device: int = 0) -> tuple[str, ...
     input_value = helper.make_tensor_value_info("input", TensorProto.FLOAT, [1, 1])
     output_value = helper.make_tensor_value_info("output", TensorProto.FLOAT, [1, 1])
     graph = helper.make_graph([helper.make_node("Identity", ["input"], ["output"])], "mozarie-diagnostic", [input_value], [output_value])
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=8)
     try:
         session = _create_session(model.SerializeToString(), device, gpu_device)
         session.run(None, {"input": np.zeros((1, 1), dtype=np.float32)})

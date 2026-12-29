@@ -406,6 +406,7 @@ class StudioState(AreaFillMixin, CatalogMixin, SavingMixin, DetectionMixin, Jobs
             raise ClientError("画像追加セッションが正しくありません。", "input_invalid")
         with self.import_lock:
             with self.lock:
+                self._check_project_deletion()
                 if self.job.state in {"running", "pausing", "paused"} or self._has_active_worker():
                     raise ClientError("処理中は画像を追加できません。", "operation_in_progress")
                 session = self._import_sessions.get(session_id)

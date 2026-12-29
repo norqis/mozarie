@@ -391,6 +391,26 @@ test("SD-096 update check shows current and latest versions then starts the conf
   });
 });
 
+test("desktop launcher offers automatic restart only after explicit update confirmation", { timeout: 60000 }, async () => {
+  await withSettingsPage(async (page, fixture) => {
+    await page.evaluate(() => { window.__mozarieDesktopLauncher = true; });
+    fixture.setUpdateAvailable(true);
+    await page.locator("#settingsTabInfo").click();
+    await page.locator("#checkUpdateButton").click();
+    await page.locator('#checkUpdateButton[data-available="true"]').click();
+    await page.locator("#confirmAccept").click();
+    await page.locator("#confirmAccept").filter({ hasText: "終了して更新" }).waitFor();
+    const prompt = await page.locator("#confirmMessage").textContent();
+    assert.match(prompt, /自動で再起動/);
+    assert.doesNotMatch(prompt, /run\.bat/);
+    assert.equal(fixture.updateStarts.length, 0);
+    await page.locator("#confirmAccept").click();
+    await page.locator("#updateStatus").filter({ hasText: "自動で再起動" }).waitFor();
+    assert.equal(fixture.updateStarts.length, 1);
+    assert.equal(await page.locator("#checkUpdateButton").isDisabled(), true);
+  });
+});
+
 test("update preparation stays visible, prevents duplicate starts and permits retry after failure", { timeout: 60000 }, async () => {
   await withSettingsPage(async (page, fixture) => {
     fixture.setUpdateAvailable(true);

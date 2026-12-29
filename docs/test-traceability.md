@@ -360,7 +360,7 @@ SD-061.3 の `detection/test_exclusion_memory.py` は24候補での作業メモ�
 検証済み更新はWindowsの親プロセス終了を待ってからインストールし、読み込み済みDLLを本体側に残さない。updaterの実プロセスハンドル試験で親終了前の待機と終了後の再開、entrypoint試験で成功・失敗・中断すべての一時領域削除を検証する。一時領域以外と領域外のsourceは削除しない。
 更新準備の一時領域削除に失敗しても、先に予約を解除する。HTTP試験はOSの削除失敗を注入し、エラー応答、本体継続、同一画面からの次の更新成功を確認する。
 
-更新は取得・検証と「終了して更新」を別操作にする。`tests/http/test_update_preparation.py` は検証後も本体継続、準備済みの再取得では同じ領域を再利用、明示開始だけ終了、キャンセル後の削除・再試行、未準備での開始拒否を実HTTPで検証する。`tests/test_settings_dialog_e2e.cjs` は検証後の確認ボタン、キャンセル、画面再読込み後の復帰、更新画面とrun.batによる再起動の案内を確認する。`test_exit_without_update_cleans_prepared_files_without_launching_updater` は未開始のまま本体を終了した場合の一時領域削除を検証する。
+更新は取得・検証と「終了して更新」を別操作にする。`tests/http/test_update_preparation.py` は検証後も本体継続、準備済みの再取得では同じ領域を再利用、明示開始だけ終了、キャンセル後の削除・再試行、未準備での開始拒否を実HTTPで検証する。`tests/test_settings_dialog_e2e.cjs` は検証後の確認ボタン、キャンセル、画面再読込み後の復帰、起動方法別の再起動案内（Mozarie.exeは自動、run.batは手動）と開始後の二重操作防止を確認する。`tests/test_import_picker_e2e.cjs` は更新通知の閉じるボタンで通知を閉じてから設定を開けることを確認する。`test_exit_without_update_cleans_prepared_files_without_launching_updater` は未開始のまま本体を終了した場合の一時領域削除を検証する。
 
 更新バッチの自己置換は `test_update_batch_self_replacement_preserves_exit_status_across_releases` が実CMDで検証する。v0.5.39・v0.5.42のGit公開アーカイブ内のバッチから現行へ、現行から先頭の長さが変わる次版への更新で、成功・更新不要・中断・失敗の終了コードと余計なコマンドの未実行を確認する。検証済みsource・一時領域・親PIDは環境変数で渡し、日本語と空白の保持、一部だけ指定された場合の拒否、通常の手動更新、起動失敗時の後始末をupdaterとserverの試験で確認する。
 
@@ -428,4 +428,12 @@ WS-001・WS-002 のアプリ内セットアップは tests/test_runtime_profile_
 
 ## Windows 版の起動と更新
 
+`tests/test_onnx_adapters.py` の `test_setup_and_runtime_probes_use_compatible_onnx_ir` は、初回セットアップと実行時の両方の診断モデルが IR 8・opset 17 で生成され、実際の ONNX Runtime で CPU 推論できることを検証する。
+
 `tests/entrypoints/test_windows_launcher.py` は配布用の C# 起動処理を `LauncherHarness.cs` と一緒にコンパイルし、一時環境で実際の Python 子プロセスを起動する。初回の同意と取消、実行方法の選択、失敗後の再試行、環境の修復、WebView2 だけの不足、起動完了通知と異常終了、更新時のパスとプロセス ID の受け渡し、成功時だけの再起動、一時ファイルの後始末を検証する。OS のインストーラーと画面操作、子プロセスの処理内容は試験用に置き換える。
+
+## プロジェクト削除時の元画像（DI-218）
+
+`tests/http/test_project_http_endpoints.py` の `test_delete_project_images_*` は、登録済み画像の限定、処理中の拒否、削除準備中の変更抑止、元画像の差し替え、ブラウザー側の削除完了確認、一部失敗後の再試行、応答消失時の再送を検証する。通常の削除で元画像が残ることは `tests/workspace/test_project_catalog_lifecycle.py` で確認する。
+
+WS-080 のプロジェクト削除は `tests/workspace/test_project_manager_details_e2e.cjs` で、画像データ削除の初期オフ、警告・確定文言の切替、キャンセル後の初期化を確認する。Chromium の一時ストレージ上で処理中の拒否、元画像変更時の中断、登録画像のみの削除、応答喪失時の同一トークン再試行、成功後の保存済み参照の解放を検証する。OS の権限ダイアログは対象外。

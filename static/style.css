@@ -465,6 +465,7 @@ button { overflow: visible; text-overflow: clip; white-space: nowrap; }
 .project-detail-downloads { display: grid; gap: 12px; padding-top: 20px; border-top: 1px solid #3b424a; }
 .project-table[hidden] { display: none; }
 .project-list-empty { margin: 0; padding: .9rem; color: var(--muted, #a5afb9); text-align: center; }
+#projectDeleteDialog .danger-text { color: #ffaba4; }
 .project-delete-target { display: grid; gap: .3rem; margin: .8rem 0; padding: .75rem; border: 1px solid #a65d57; border-radius: .4rem; background: #3b2928; overflow-wrap: anywhere; }
 .project-delete-target small { color: #e8c5bf; overflow-wrap: anywhere; }
 @media (max-width: 960px) {

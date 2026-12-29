@@ -1318,10 +1318,11 @@
       "sourceIds": [
         "WS-080"
       ],
-      "observation": "対象名と履歴・モザイク・除外削除、元画像保持、取消不能を明記する",
+      "observation": "対象名と履歴・モザイク・除外削除、元画像の既定保持、選択時の共有元画像の削除、取消不能を明記する",
       "status": "automated",
       "testIds": [
-        "node:tests/test_project_ui_runtime.cjs::project deletion warning names its target and every destructive consequence"
+        "node:tests/test_project_ui_runtime.cjs::project deletion warning names its target and every destructive consequence",
+        "node:tests/workspace/test_project_manager_details_e2e.cjs::project deletion removes only opted-in original files after approval and retains handles for retry"
       ]
     },
     {

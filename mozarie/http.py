@@ -66,6 +66,9 @@ _POST_OPERATION_LABELS = {
     "/api/projects": "プロジェクト作成",
     "/api/project/name": "プロジェクト名変更",
     "/api/project/complete": "プロジェクト完了",
+    "/api/project/delete-images/prepare": "プロジェクト元画像の削除準備",
+    "/api/project/delete-images/commit": "プロジェクトと元画像を削除",
+    "/api/project/delete-images/cancel": "プロジェクト元画像の削除取消",
     "/api/project/close": "プロジェクトを閉じる",
     "/api/project/open": "プロジェクトを開く",
     "/api/project/resume": "プロジェクトを再開",
@@ -914,6 +917,10 @@ class MosaicHandler(BaseHTTPRequestHandler):
                                                    expected_catalog_generation=expected_catalog_generation)
                 )
                 self._json({"project": project, "catalogGeneration": snapshot["catalogGeneration"]})
+            elif path in {"/api/project/delete-images/prepare", "/api/project/delete-images/commit", "/api/project/delete-images/cancel"}:
+                self._json(STATE.delete_project_images(
+                    path.rsplit("/", 1)[1], payload, expected_project_id, expected_catalog_generation,
+                ))
             elif path == "/api/project/close":
                 _result, snapshot = self._catalog_transition_snapshot(
                     lambda: STATE.close_project(expected_project_id=expected_project_id,
