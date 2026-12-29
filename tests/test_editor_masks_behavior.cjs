@@ -255,6 +255,11 @@ assert.deepEqual(dirtyRois, [
 ], "an unforced brush stroke records both touched draft layers with its ROI");
 dirtyRois.length = 0;
 state.manualExclusionForced = true;
+test.paintStrokePath([{ x: 10, y: 10 }, { x: 102, y: 12 }, { x: 115, y: 26 }], "brush", 4, 1);
+assert.deepEqual(dirtyRois, [], "an already off-image segment tangent to the edge does not invalidate the image");
+test.paintStrokePath([{ x: -12, y: 10 }, { x: 115, y: 10 }], "brush", 4);
+assert.deepEqual(dirtyRois, [{ layer: "add", roi: { left: 0, top: 0, right: 100, bottom: 16 } }], "a segment crossing the image clips its draft area to the canvas");
+dirtyRois.length = 0;
 test.paintStrokePath([{ x: 2, y: 2 }], "brush", 4);
 assert.deepEqual(dirtyRois, [{ layer: "add", roi: { left: 0, top: 0, right: 8, bottom: 8 } }], "a forced brush stroke records only its add-layer ROI");
 dirtyRois.length = 0;

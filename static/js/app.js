@@ -1540,12 +1540,17 @@ function bindEvents() {
     if (manualCanvasInputLocked()) return;
     if (state.projectReadOnly || currentRecord()?.sourceDimensionsChanged) return;
     if (catalogStagingEditsActive() && ["boundary", "polygon", "boundary_brush"].includes(state.tool)) return;
-    const rawPoint = pointFromEvent(event);
-    if (rawPoint.x < 0 || rawPoint.x >= state.currentImage.width || rawPoint.y < 0 || rawPoint.y >= state.currentImage.height) return;
+    const point = pointFromEvent(event);
+    const { width, height } = state.currentImage;
+    if (point.x < 0 || point.x >= width || point.y < 0 || point.y >= height) {
+      if (!["brush", "mosaic_eraser", "eraser", "exclude_eraser"].includes(state.tool)) return;
+      const pixelX = Math.max(0, Math.min(width - 1, Math.floor(point.x))) + 0.5;
+      const pixelY = Math.max(0, Math.min(height - 1, Math.floor(point.y))) + 0.5;
+      if (Math.hypot(point.x - pixelX, point.y - pixelY) > Number($("#brushSize").value) / 2) return;
+    }
     canvas.setPointerCapture(event.pointerId);
     state.gestureDisplaySide = compareEventSide(event);
-    const point = clampPoint(rawPoint);
-    state.drawing = true; state.pointer = point; state.hover = rawPoint; state.hoverDisplaySide = state.gestureDisplaySide;
+    state.drawing = true; state.pointer = point; state.hover = point; state.hoverDisplaySide = state.gestureDisplaySide;
     if (["boundary", "polygon", "boundary_brush"].includes(state.tool)) state.boundaryDisplaySide = state.gestureDisplaySide;
     if (state.tool === "boundary") { state.boundaryStart = point; state.boundaryStartClient = { x: event.clientX, y: event.clientY }; state.boundaryPoint = point; state.boundaryDragging = false; render(); return; }
     if (state.tool === "polygon") {
@@ -1585,7 +1590,7 @@ function bindEvents() {
     state.hover = pointFromEvent(event, rect);
     state.hoverDisplaySide = state.gestureDisplaySide ?? compareEventSide(event);
     if (state.drawing && (event.buttons & 1)) {
-      const point = clampPoint(state.hover);
+      const point = state.activeStroke ? state.hover : clampPoint(state.hover);
       if (state.tool === "boundary") {
         state.boundaryPoint = point;
         state.boundaryDragging ||= boundaryDragStarted(event);
