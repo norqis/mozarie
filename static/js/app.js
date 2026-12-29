@@ -931,7 +931,11 @@ function bindEvents() {
     dialog.addEventListener("pointercancel", () => { backdropPointerId = null; });
   };
   $("#settingsButton").addEventListener("click", () => { void openSettings(); });
-  $("#updateToast").addEventListener("click", () => { void openSettings().then(() => selectSettingsTab("info")); });
+  $("#updateToast").addEventListener("click", () => { void openSettings("info", $("#settingsButton")); });
+  $("#updateToastClose").addEventListener("click", () => {
+    $("#updateToast").hidden = true;
+    focusElement($("#settingsButton"));
+  });
   $("#settingsCloseButton").addEventListener("click", () => $("#settingsDialog").close());
   $("#settingsDialog").addEventListener("cancel", (event) => { event.preventDefault(); $("#settingsDialog").close(); });
   lightDismiss($("#settingsDialog"), () => $("#settingsDialog").close());
@@ -1610,7 +1614,7 @@ function bindEvents() {
     if (event.target.closest("dialog, [popover], input, textarea, select, label, [contenteditable], a")) return;
     const targetPopover = event.target.closest("button")?.popoverTargetElement;
     if (targetPopover && !targetPopover.matches(":popover-open")) return;
-    if ([...document.querySelectorAll("[popover]:popover-open")].some((popover) => popover !== targetPopover) || !$("#boundaryModeMenu").hidden) return;
+    if ([...document.querySelectorAll("[popover]:popover-open:not(#updateNotification)")].some((popover) => popover !== targetPopover) || !$("#boundaryModeMenu").hidden) return;
     focusCanvas();
   });
   document.addEventListener("pointerdown", (event) => {
@@ -1671,7 +1675,14 @@ async function initialise() {
   await api("/api/projects?sort=updated_desc")
     .then((data) => retryProjectSourceCleanup(new Set((data.projects || []).map((project) => project.id))))
     .catch(() => {});
-  if (document.visibilityState === "visible") setTimeout(() => { void checkForUpdate({ silent: true }); }, 1000);
+  const checkWhenVisible = () => {
+    if (document.visibilityState !== "visible") {
+      document.addEventListener("visibilitychange", checkWhenVisible, { once: true });
+      return;
+    }
+    void checkForUpdate({ silent: true });
+  };
+  setTimeout(checkWhenVisible, 1000);
 }
 
 const appStartup = initialise();

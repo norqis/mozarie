@@ -1283,7 +1283,7 @@ function navigationShortcutAction(event) {
   const toolbarAction = TOOLBAR_SHORTCUT_BUTTONS[actionForBinding] || TOOLBAR_SHORTCUT_CYCLES[actionForBinding];
   const focusedToolbarButton = document.activeElement?.matches?.("#canvasToolRail button:not(:disabled)");
   const pointerFocusedButton = state.pointerShortcutFocus && document.activeElement?.tagName === "BUTTON"
-    && !document.querySelector("[popover]:popover-open") && $("#boundaryModeMenu").hidden;
+    && !document.querySelector("[popover]:popover-open:not(#updateNotification)") && $("#boundaryModeMenu").hidden;
   const currentGalleryItem = document.activeElement?.matches("button.gallery-item.current") && document.activeElement.dataset.id === state.currentId;
   const focusedCatalogItem = document.activeElement?.matches("button.gallery-item, button.overview-item");
   if (isEditableTarget(document.activeElement) && !pointerFocusedButton && !(toolbarAction && focusedToolbarButton) && !(actionForBinding === "removeImage" && currentGalleryItem) && !(actionForBinding === "renameImage" && focusedCatalogItem)) return null;

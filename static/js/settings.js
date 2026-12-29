@@ -423,9 +423,8 @@ function moveSettingsTab(event) {
   focusElement(tabs[next]);
 }
 
-async function openSettings() {
+async function openSettings(tab = "general", invoker = document.activeElement) {
   if (isBusy()) return;
-  const invoker = document.activeElement;
   if (!state.settings) {
     try {
       const data = await api("/api/settings?status=0");
@@ -434,7 +433,11 @@ async function openSettings() {
     } catch (error) { showUserError(error); return; }
   }
   setSettingsForm(state.settings, state.settingsStatus);
-  selectSettingsTab("general"); $("#settingsResult").textContent = ""; showModalFromInvoker($("#settingsDialog"), invoker);
+  selectSettingsTab(tab); $("#settingsResult").textContent = ""; showModalFromInvoker($("#settingsDialog"), invoker);
+  if (tab === "info") {
+    $("#updateNotification").hidePopover();
+    $("#updateToast").hidden = true;
+  }
   void refreshSettingsStatus();
 }
 
@@ -764,6 +767,21 @@ async function refreshSettingsStatus() {
   }
 }
 
+function showUpdateNotification() {
+  const dialog = document.querySelector("dialog[open]");
+  if (dialog) {
+    dialog.addEventListener("close", showUpdateNotification, { once: true });
+    return;
+  }
+  if ($("#checkUpdateButton").dataset.available !== "true") return;
+  const toast = $("#updateToast");
+  toast.hidden = false;
+  $("#updateNotification").showPopover();
+  const announcement = toast.textContent.trim();
+  if (document.ariaNotify) document.ariaNotify(announcement);
+  else $("#updateAnnouncement").textContent = announcement;
+}
+
 async function checkForUpdate({ silent = false } = {}) {
   const button = $("#checkUpdateButton"); const result = $("#updateStatus");
   if (!silent) { button.disabled = true; button.textContent = t("update.checking"); result.textContent = t("update.checking"); result.classList.remove("error"); }
@@ -772,7 +790,13 @@ async function checkForUpdate({ silent = false } = {}) {
     $("#settingsVersion").textContent = update.current;
     button.textContent = update.available ? t("update.start") : t("update.check");
     button.classList.toggle("primary", update.available); button.dataset.available = String(update.available);
-    $("#updateToast").hidden = !update.available;
+    if (silent && update.available) {
+      $("#updateToastVersion").textContent = update.latest;
+      showUpdateNotification();
+    } else if (!update.available) {
+      $("#updateNotification").hidePopover();
+      $("#updateToast").hidden = true;
+    }
     if (!silent) result.textContent = update.available ? t("update.available") : t("update.current", { version: update.current });
   } catch (error) {
     if (!silent) { result.textContent = t("update.checkFailed"); result.classList.add("error"); }

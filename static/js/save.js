@@ -1028,6 +1028,9 @@ function sourceNeedsParent(image, access, mode, deleteOriginal, format) {
   return Boolean(access?.fileHandle) && ((mode === "overwrite" && renamedSourceFileName(image, access, format)) || (mode === "copy" && deleteOriginal));
 }
 
+// Keep the last verified folder in this tab even after removing the saved image.
+let lastSaveSourceRoot = null;
+
 function beginSaveSourcePreparation(imageIds, mode, deleteOriginal, format = "original", filenames = null) {
   const prepared = new Map();
   const imagesById = new Map(state.images.map((image) => [image.id, filenames?.get(image.id) ? { ...image, editedFilename: filenames.get(image.id) } : image]));
@@ -1036,12 +1039,29 @@ function beginSaveSourcePreparation(imageIds, mode, deleteOriginal, format = "or
     try { return Promise.resolve(request()).then((value) => ({ value }), failed); }
     catch (error) { return Promise.resolve(failed(error)); }
   };
-  const needsPicker = imageIds.some((imageId) => {
-    const image = imagesById.get(imageId); const access = sourceAccessFor(imageId);
-    return sourceNeedsParent(image, access, mode, deleteOriginal, format) && !access?.parentHandle;
-  });
-  const sharedPicker = needsPicker && typeof window.showDirectoryPicker === "function"
-    ? settle(() => window.showDirectoryPicker({ mode: "readwrite", id: "mozarie-source-parent" }), "pick_source_parent") : null;
+  let roots, sharedPicker;
+  const sourceParent = async (fileHandle, item) => {
+    if (!roots) {
+      const known = new Set([lastSaveSourceRoot]);
+      for (const access of state.sourceAccess.values()) known.add(access.rootHandle || access.parentHandle);
+      roots = [...known].filter((root) => root?.resolve).map((root) => ({ root }));
+    }
+    for (const candidate of roots) {
+      const { root } = candidate;
+      candidate.permission ??= settle(() => querySavePermission(root, { mode: "readwrite" }, false));
+      if ((await candidate.permission).value !== "granted") continue;
+      try {
+        const path = await root.resolve(fileHandle);
+        if (path?.length) {
+          item.parentPermission = item.filePermission = candidate.permission;
+          return { root, path };
+        }
+      } catch { /* A previously granted folder may no longer be available. */ }
+    }
+    if (!window.showDirectoryPicker) throw codedError("source_action_unavailable");
+    sharedPicker ??= window.showDirectoryPicker({ mode: "readwrite", startIn: fileHandle });
+    return { root: await sharedPicker };
+  };
   const permissions = new Map();
   for (const imageId of imageIds) {
     const image = imagesById.get(imageId);
@@ -1050,7 +1070,7 @@ function beginSaveSourcePreparation(imageIds, mode, deleteOriginal, format = "or
     const write = mode === "overwrite" || deleteOriginal;
     const needsParent = sourceNeedsParent(image, access, mode, deleteOriginal, format);
     const item = {};
-    if (needsParent && !access.parentHandle) item.parentPicker = sharedPicker;
+    if (needsParent && !access.parentHandle) item.parentPicker = settle(() => sourceParent(access.fileHandle, item), "pick_source_parent");
     else if (write) {
       // Start permission checks in the save gesture, before any rendering or I/O.
       // A directory grant covers its descendants and is shared for this batch.
@@ -1086,12 +1106,11 @@ async function persistBrowserSourceAccess(imageId, access, canonicalImage = null
   await rememberProjectSource(state.project.id, access.fileHandle, imageId, access.rememberedSourceId || access.sourceId, access.clientKey, access.relativePath, access.parentHandle || null);
 }
 
-async function reconnectSaveSourceParent(image, access, pickedParent) {
-  const parentHandle = pickedParent;
+async function reconnectSaveSourceParent(image, access, { root: parentHandle, path }) {
   const canonicalName = String(image?.relativePath || "").split("/").at(-1) || access.fileHandle.name || access.name;
   const candidates = [];
   try {
-    const resolvedPath = await parentHandle.resolve?.(access.fileHandle);
+    const resolvedPath = path || await parentHandle.resolve?.(access.fileHandle);
     if (Array.isArray(resolvedPath) && resolvedPath.length) {
       let resolvedParent = parentHandle;
       for (const part of resolvedPath.slice(0, -1)) resolvedParent = await resolvedParent.getDirectoryHandle(part);
@@ -1115,7 +1134,8 @@ async function reconnectSaveSourceParent(image, access, pickedParent) {
   const file = await matched.fileHandle.getFile();
   if (access.size != null && (file.size !== access.size || Math.round(file.lastModified) !== Math.round(access.lastModified))) throw codedError("stale_asset");
   access.parentHandle = matched.parentHandle;
-  access.rootHandle = pickedParent;
+  access.rootHandle = parentHandle;
+  lastSaveSourceRoot = parentHandle;
   access.fileHandle = matched.fileHandle;
   access.name = file.name;
   await persistBrowserSourceAccess(image.id, access);

@@ -974,7 +974,7 @@ function updateActionButtons() {
   if (mutationLocked) {
     const availableInReadOnly = new Set([
       "projectButton", "projectClose", "projectOpenList", "projectListClose", "projectResume", "projectCloseWorkspace", "projectNew",
-      "downloadCurrentMosaicMask", "downloadCurrentExcludeMask",
+      "downloadCurrentMosaicMask", "downloadCurrentExcludeMask", "updateToast", "updateToastClose",
       "singleViewButton", "compareViewButton", "fitButton", "mosaicPreviewButton", "previousImageButton", "nextImageButton",
       "overviewButton", "overviewSmallerButton", "overviewLargerButton", "galleryFilterButton", "overviewFilterButton", "collapseGalleryButton", "collapseInspectorButton", "settingsButton", "settingsCloseButton", "errorDialogClose",
       "closeOverviewButton", "overviewQuery", "overviewFolder", "sourceMismatchCancel", "detectCancelButton",

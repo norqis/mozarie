@@ -499,6 +499,8 @@
       "observation": "元画像への適用は指定名で保存できた後にだけ旧名を削除し、元名を更新する。",
       "status": "automated",
       "testIds": [
+        "node:tests/test_browser_save_runtime.cjs::browser save runtime contracts > mixed dropped files share a single picker only for unresolved folders",
+        "node:tests/saving/test_dropped_source_folder_e2e.cjs::single saves reuse a verified folder after removal and prompt for a different folder",
         "node:tests/test_browser_save_runtime.cjs::browser save runtime contracts > formatted overwrite replaces source after success",
         "node:tests/saving/test_renamed_source_recovery_e2e.cjs::single renamed overwrite survives closing the tab after server commit",
         "node:tests/saving/test_renamed_source_recovery_e2e.cjs::batch renamed overwrite survives closing the tab after server commit",

@@ -2696,7 +2696,10 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
     await assertResult(id, before, { kind: "input", value: String(value) });
   };
   await page.waitForFunction(() => !document.querySelector("#updateToast").hidden);
-  await click("updateToast"); await click("settingsCloseButton");
+  await click("updateToast");
+  assert.equal(await page.locator("#settingsTabInfo").getAttribute("aria-selected"), "true");
+  await click("settingsCloseButton");
+  await page.waitForFunction(() => document.activeElement.id === "settingsButton");
 
   // Import/workspace: all three file pickers are exercised with the browser
   // File System Access fixture, and the explicit path uses a real key press.

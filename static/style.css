@@ -401,7 +401,20 @@ button { overflow: visible; text-overflow: clip; white-space: nowrap; }
 .gallery { overflow-y: auto; overflow-x: hidden; }
 .gallery-item { width: 100%; }
 .canvas-navigation-bar .current-file-name { overflow: hidden; text-overflow: ellipsis; }
-.update-toast { position: fixed; right: 1rem; bottom: 1rem; z-index: 20; }
+.update-toast { position: fixed; inset: 4px 10px auto auto; margin: 0; width: min(24rem, calc(100vw - 20px)); min-height: 40px; padding: 3px; border: 1px solid #ffe29b; border-radius: 8px; background: #ffcc59; color: #2e2109; box-shadow: 0 2px 8px #0004; }
+.update-toast:popover-open { display: flex; align-items: center; }
+.update-toast button { border: 0; background: transparent; color: inherit; outline-offset: -2px; }
+.update-toast button:hover { background: #4f30001a; }
+.update-toast button:focus-visible { outline-color: #523700; }
+#updateToast:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; padding: 0 5px; font-weight: 600; }
+#updateToast [data-i18n] { white-space: normal; }
+#updateToastVersion { font-weight: 700; }
+.update-toast::after { content: ""; width: 1px; height: 20px; background: #59380050; }
+#updateToastClose { order: 1; flex: none; width: 32px; padding: 0; font-size: 1.35rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .update-toast:popover-open { animation: update-toast-enter 260ms ease-out; }
+  @keyframes update-toast-enter { from { opacity: 0; transform: translateX(calc(100% + 10px)); } }
+}
 .project-dialog-section { display: grid; gap: .65rem; padding: .9rem; border: 1px solid #3b424a; border-radius: .5rem; }
 .project-dialog .dialog-body { max-height: min(80vh, 44rem); overflow-y: auto; overflow-x: hidden; }
 .project-dialog-section + .project-dialog-section { margin-top: .8rem; }
