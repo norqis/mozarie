@@ -1531,6 +1531,47 @@ function bindEvents() {
   $("#gallery").addEventListener("drop", importDroppedFiles);
 
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+  function insideImage(point) {
+    return point.x >= 0 && point.x < state.currentImage.width && point.y >= 0 && point.y < state.currentImage.height;
+  }
+  function brushTouchesImage(from, to) {
+    if (insideImage(to)) return true;
+    const { width, height } = state.currentImage;
+    const radius = Number($("#brushSize").value) / 2;
+    const pixelCenter = (value, limit) => Math.max(0, Math.min(limit - 1, Math.floor(value))) + 0.5;
+    if (Math.hypot(to.x - pixelCenter(to.x, width), to.y - pixelCenter(to.y, height)) <= radius) return true;
+    const dx = to.x - from.x; const dy = to.y - from.y;
+    const lengthSquared = dx * dx + dy * dy;
+    if (!lengthSquared) return false;
+    // Both samples may be outside. Check the nearest pixel on each border
+    // against the segment without scanning the image.
+    function touchesPixel(x, y) {
+      const t = ((x - from.x) * dx + (y - from.y) * dy) / lengthSquared;
+      return t > 0 && t < 1 && Math.hypot(from.x + dx * t - x, from.y + dy * t - y) <= radius;
+    }
+    if (touchesPixel(pixelCenter(from.x, width), pixelCenter(from.y, height))
+        || touchesPixel(pixelCenter(to.x, width), pixelCenter(to.y, height))) return true;
+    for (const x of [0.5, width - 0.5]) {
+      if (dx && touchesPixel(x, pixelCenter(from.y + (x - from.x) * dy / dx, height))) return true;
+    }
+    for (const y of [0.5, height - 0.5]) {
+      if (dy && touchesPixel(pixelCenter(from.x + (y - from.y) * dx / dy, width), y)) return true;
+    }
+    return false;
+  }
+  function advanceBrush(point) {
+    const previous = state.pointer;
+    state.pointer = point;
+    const boundary = state.tool === "boundary_brush";
+    if (!(boundary ? state.boundaryBrushStroke : state.activeStroke)) {
+      if (!brushTouchesImage(previous, point)) return;
+      if (boundary) beginBoundaryBrushStroke(previous);
+      else beginManualStroke(previous);
+    }
+    if (previous.x === point.x && previous.y === point.y) return;
+    if (boundary) appendBoundaryBrushPoint(point);
+    else appendManualStrokePoint(point);
+  }
   canvas.addEventListener("pointerdown", (event) => {
     if (!state.currentImage || isBusy() || state.importing || currentImageActionPending()) return;
     if (event.button === 1) {
@@ -1541,18 +1582,12 @@ function bindEvents() {
     if (state.projectReadOnly || currentRecord()?.sourceDimensionsChanged) return;
     if (catalogStagingEditsActive() && ["boundary", "polygon", "boundary_brush"].includes(state.tool)) return;
     const point = pointFromEvent(event);
-    const { width, height } = state.currentImage;
-    if (point.x < 0 || point.x >= width || point.y < 0 || point.y >= height) {
-      if (!["brush", "mosaic_eraser", "eraser", "exclude_eraser"].includes(state.tool)) return;
-      const pixelX = Math.max(0, Math.min(width - 1, Math.floor(point.x))) + 0.5;
-      const pixelY = Math.max(0, Math.min(height - 1, Math.floor(point.y))) + 0.5;
-      if (Math.hypot(point.x - pixelX, point.y - pixelY) > Number($("#brushSize").value) / 2) return;
-    }
+    if (!insideImage(point) && (state.tool === "polygon" || state.tool.endsWith("bucket"))) return;
     canvas.setPointerCapture(event.pointerId);
     state.gestureDisplaySide = compareEventSide(event);
     state.drawing = true; state.pointer = point; state.hover = point; state.hoverDisplaySide = state.gestureDisplaySide;
     if (["boundary", "polygon", "boundary_brush"].includes(state.tool)) state.boundaryDisplaySide = state.gestureDisplaySide;
-    if (state.tool === "boundary") { state.boundaryStart = point; state.boundaryStartClient = { x: event.clientX, y: event.clientY }; state.boundaryPoint = point; state.boundaryDragging = false; render(); return; }
+    if (state.tool === "boundary") { state.boundaryStart = clampPoint(point); state.boundaryStartClient = { x: event.clientX, y: event.clientY }; state.boundaryPoint = state.boundaryStart; state.boundaryDragging = false; render(); return; }
     if (state.tool === "polygon") {
       const vertex = polygonVertexAt(point);
       if (vertex >= 0) {
@@ -1573,14 +1608,13 @@ function bindEvents() {
       }
       updateBoundaryActions(); render(); return;
     }
-    if (state.tool === "boundary_brush") { beginBoundaryBrushStroke(point); render(); return; }
     if (isAreaFillTool()) {
       if (state.tool.endsWith("area_bucket")) { state.drawing = false; state.gestureDisplaySide = null; void applyAreaFill({ point }); }
       else beginAreaEnclosure(point);
       render(); return;
     }
     if (["bucket", "exclude_bucket"].includes(state.tool)) { state.drawing = false; fillAt(point); return; }
-    beginManualStroke(point); render();
+    advanceBrush(point); render();
   });
   const processPointerMove = (event, rect) => {
     if (isBusy() || state.importing) return;
@@ -1590,7 +1624,7 @@ function bindEvents() {
     state.hover = pointFromEvent(event, rect);
     state.hoverDisplaySide = state.gestureDisplaySide ?? compareEventSide(event);
     if (state.drawing && (event.buttons & 1)) {
-      const point = state.activeStroke ? state.hover : clampPoint(state.hover);
+      const point = state.tool === "boundary" || state.tool === "polygon" ? clampPoint(state.hover) : state.hover;
       if (state.tool === "boundary") {
         state.boundaryPoint = point;
         state.boundaryDragging ||= boundaryDragStarted(event);
@@ -1603,10 +1637,8 @@ function bindEvents() {
           draft.roi = polygonRoi(draft.points);
           state.boundaryActiveId = draft.id;
         }
-      } else if (state.tool === "boundary_brush") {
-        appendBoundaryBrushPoint(point);
       } else if (state.areaFill) appendAreaEnclosure(point);
-      else { appendManualStrokePoint(point); state.pointer = point; }
+      else if (state.tool !== "polygon") advanceBrush(point);
     }
   };
   canvas.addEventListener("pointermove", (event) => {
@@ -1618,14 +1650,17 @@ function bindEvents() {
   });
   function finishCanvasGesture(event, cancelled = false) {
     const wasDrawing = state.drawing;
-    const manualStrokeStarted = Boolean(state.activeStroke);
     const boundaryStarted = Boolean(state.boundaryStart);
+    if (!cancelled && wasDrawing && !boundaryStarted && !state.areaFill && state.tool !== "polygon" && !isBusy() && !state.importing) {
+      advanceBrush(pointFromEvent(event));
+    }
     try { if (event && canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId); } catch { /* Pointer capture may already be released. */ }
     state.drawing = false; state.panning = false;
     if (state.areaFill) {
-      if (!cancelled && event) appendAreaEnclosure(clampPoint(pointFromEvent(event)));
+      if (!cancelled && event) appendAreaEnclosure(pointFromEvent(event));
       const points = state.areaFill.points; state.areaFill = null; state.gestureDisplaySide = null;
-      if (!cancelled) void applyAreaFill({ points });
+      if (!cancelled && points.length >= 3 && points.some(p => p.x > 0) && points.some(p => p.y > 0)
+          && points.some(p => p.x < state.currentImage.width) && points.some(p => p.y < state.currentImage.height)) void applyAreaFill({ points });
       flushRender(); return;
     }
     if (state.tool === "polygon") {
@@ -1636,10 +1671,10 @@ function bindEvents() {
       state.polygonDragIndex = -1; state.polygonDraftDrag = null; state.gestureDisplaySide = null; updateBoundaryActions(); flushRender(); return;
     }
     const boundaryStart = state.boundaryStart;
-    const boundaryDragging = state.boundaryDragging;
+    const boundaryDragging = state.boundaryDragging || (boundaryStarted && !cancelled && boundaryDragStarted(event));
     state.boundaryStart = null; state.boundaryStartClient = null; state.boundaryPoint = null; state.boundaryDragging = false;
     canvas.style.cursor = "default";
-    if (manualStrokeStarted) {
+    if (state.activeStroke) {
       if (cancelled) cancelManualStroke();
       else if (wasDrawing) completeManualStroke();
     }
@@ -1651,7 +1686,7 @@ function bindEvents() {
       if (boundaryDragging && roi) {
         addBoundaryDraft({ type: "rectangle", roi, point: pointForRoi(roi) });
         state.boundaryRoi = null;
-      } else {
+      } else if (insideImage(state.pointer)) {
         const draft = rectangleDraftAt(point);
         if (draft) {
           draft.point = point;
@@ -1788,6 +1823,7 @@ async function initialise() {
     void checkForUpdate({ silent: true });
   };
   setTimeout(checkWhenVisible, 1000);
+  if (window.__mozarieNativeDrop) bindDesktopExit();
 }
 
 const appStartup = initialise();

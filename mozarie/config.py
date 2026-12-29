@@ -266,7 +266,7 @@ def validate_settings(value: Any) -> dict[str, Any]:
         },
         "confirmations": {
             key: _expect_bool(confirmations.get(key, True), f"confirmations.{key}")
-            for key in ("clearMasks", "clearCatalog", "removeImage", "candidateDelete", "candidateRoleDelete", "overwriteSource", "deleteSourceAfterCopy")
+            for key in ("clearMasks", "clearCatalog", "removeImage", "candidateDelete", "candidateRoleDelete", "overwriteSource", "deleteSourceAfterCopy", "exitApp")
         },
     }
 

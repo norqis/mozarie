@@ -204,31 +204,39 @@ async function testBoundApplicationEvents() {
   state.tool = "brush"; await canvas.listeners.get("pointerdown")(event()); canvas.releasePointerCapture = () => { throw new Error("released"); }; await canvas.listeners.get("pointerup")(event()); canvas.releasePointerCapture = Element.prototype.releasePointerCapture;
   state.currentImage = { id: "one", width: 10, height: 10 }; state.currentId = "one"; state.drawing = false; state.panning = false; state.activeStroke = null;
   const brushes = ["brush", "mosaic_eraser", "eraser", "exclude_eraser"];
-  const seeds = ["bucket", "exclude_bucket", "boundary", "polygon", "boundary_brush"];
+  const seeds = ["bucket", "exclude_bucket", "area_bucket", "exclude_area_bucket", "polygon"];
   element("#brushSize").value = "6";
   context.clampPoint = (point) => ({ x: Math.max(0, Math.min(10, point.x)), y: Math.max(0, Math.min(10, point.y)) });
   context.beginManualStroke = (point) => { state.activeStroke = { points: [point] }; };
   context.appendManualStrokePoint = (point) => { state.activeStroke.points.push(point); };
-  for (const tool of [...brushes, ...seeds]) {
+  for (const tool of seeds) {
     state.tool = tool; state.drawing = false; state.activeStroke = null; state.boundaryStart = null; state.polygonPoints = []; canvas.pointerId = null;
-    await canvas.listeners.get("pointerdown")(event({ clientX: brushes.includes(tool) ? -3 : -1, clientY: 5 }));
+    await canvas.listeners.get("pointerdown")(event({ clientX: -1, clientY: 5 }));
     assert.equal(canvas.pointerId, null, `${tool} does not capture a non-paintable gesture`);
     assert.equal(state.drawing, false);
     assert.equal(state.polygonPoints.length, 0);
   }
-  for (const tool of brushes) {
+  for (const tool of [...brushes, "boundary", "boundary_brush", "area_enclose", "exclude_area_enclose"]) {
     state.tool = tool;
     await canvas.listeners.get("pointerdown")(event({ clientX: -2, clientY: -2 }));
-    assert.equal(state.drawing, false, `${tool} rejects a corner missed by the disk`);
-    await canvas.listeners.get("pointerdown")(event({ clientX: -1, clientY: 5 }));
-    await canvas.listeners.get("pointermove")(event({ clientX: 20, clientY: 20, buttons: 1 }));
-    assert.deepEqual(state.activeStroke.points, [{ x: -1, y: 5 }, { x: 20, y: 20 }], `${tool} keeps both off-image centers`);
-    await canvas.listeners.get("pointerup")(event());
+    assert.equal(canvas.pointerId, 1, `${tool} captures a drag starting in the margin`);
+    assert.equal(state.activeStroke, null, "no manual stroke until a pixel is reached");
+    await canvas.listeners.get("pointercancel")(event());
+    assert.equal(canvas.pointerId, null);
+    assert.equal(state.drawing, false);
+  }
+  for (const tool of brushes) {
+    state.tool = tool;
+    await canvas.listeners.get("pointerdown")(event({ clientX: -10, clientY: 5 }));
+    await canvas.listeners.get("pointermove")(event({ clientX: 20, clientY: 5, buttons: 1 }));
+    assert.deepEqual(state.activeStroke.points, [{ x: -10, y: 5 }, { x: 20, y: 5 }], `${tool} crosses the whole image between samples`);
+    await canvas.listeners.get("pointerup")(event({ clientX: 20, clientY: 5 }));
     state.activeStroke = null;
   }
   element("#brushSize").value = "1";
   await canvas.listeners.get("pointerdown")(event({ clientX: -0.1, clientY: 5.5 }));
   assert.equal(state.activeStroke, null, "a tiny outside click covering no pixel center does not create history");
+  await canvas.listeners.get("pointerup")(event({ clientX: -0.1, clientY: 5.5 }));
   element("#catalogContextMenu").open = true; document.activeElement = menuItems[0]; await keydown(event({ key: "Escape" }));
   assert.ok(calls.length > 40, "the listener matrix drives the page actions through DOM events");
 }

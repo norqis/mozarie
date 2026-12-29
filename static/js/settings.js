@@ -238,6 +238,7 @@ function setSettingsForm(settings, status = null) {
   $("#confirmCandidateRoleDelete").checked = settings.confirmations?.candidateRoleDelete !== false;
   $("#confirmOverwriteSource").checked = settings.confirmations?.overwriteSource !== false;
   $("#confirmDeleteSourceAfterCopy").checked = settings.confirmations?.deleteSourceAfterCopy !== false;
+  $("#confirmExitApp").checked = settings.confirmations?.exitApp !== false;
   renderShortcutBindings(settings.shortcuts?.bindings || {}, settings.shortcuts?.actions || {});
   syncAreaFillOptions();
   renderSettingsStatus(status || state.settingsStatus, settings.models.gpu_device);
@@ -362,7 +363,7 @@ function settingsPayload() {
     },
     shortcuts: { enabled: $("#settingsShortcutsEnabled").checked, bindings: shortcutBindingsPayload(), actions: shortcutActionsPayload() },
     editing: { fill_color_tolerance: state.settings.editing.fill_color_tolerance },
-    confirmations: { clearMasks: $("#confirmClearMasks").checked, clearCatalog: $("#confirmClearCatalog").checked, removeImage: $("#confirmRemoveImage").checked, candidateDelete: $("#confirmCandidateDelete").checked, candidateRoleDelete: $("#confirmCandidateRoleDelete").checked, overwriteSource: $("#confirmOverwriteSource").checked, deleteSourceAfterCopy: $("#confirmDeleteSourceAfterCopy").checked },
+    confirmations: { clearMasks: $("#confirmClearMasks").checked, clearCatalog: $("#confirmClearCatalog").checked, removeImage: $("#confirmRemoveImage").checked, candidateDelete: $("#confirmCandidateDelete").checked, candidateRoleDelete: $("#confirmCandidateRoleDelete").checked, overwriteSource: $("#confirmOverwriteSource").checked, deleteSourceAfterCopy: $("#confirmDeleteSourceAfterCopy").checked, exitApp: $("#confirmExitApp").checked },
   };
 }
 

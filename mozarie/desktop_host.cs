@@ -14,6 +14,8 @@ sealed class DesktopHost : Form
     readonly Uri start;
     readonly string profile;
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
+    bool exitReady;
+    string pendingExit;
 
     [STAThread]
     static int Main(string[] args)
@@ -53,6 +55,11 @@ sealed class DesktopHost : Form
                 nav.Cancel = true;
                 if (nav.IsUserInitiated) OpenBrowser(nav.Uri);
             };
+            core.ContentLoading += (sender, args) => ResetExit();
+            core.ProcessFailed += (sender, args) => {
+                if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited
+                    || args.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) ResetExit();
+            };
             core.NewWindowRequested += (sender, request) => {
                 request.Handled = true;
                 if (request.IsUserInitiated) OpenBrowser(request.Uri);
@@ -68,7 +75,7 @@ sealed class DesktopHost : Form
             if (managed)
             {
                 await Task.Run(() => Console.ReadLine());
-                if (!IsDisposed) Close();
+                if (!IsDisposed) CloseDirectly();
             }
         }
         catch (Exception error)
@@ -76,7 +83,7 @@ sealed class DesktopHost : Form
             if (IsDisposed) return;
             Console.Error.WriteLine(error);
             Environment.ExitCode = 1;
-            Close();
+            CloseDirectly();
         }
     }
 
@@ -86,10 +93,41 @@ sealed class DesktopHost : Form
         if (!args.IsSuccess || args.HttpStatusCode >= 400)
         {
             Environment.ExitCode = 1;
-            BeginInvoke(new Action(Close));
+            BeginInvoke(new Action(CloseDirectly));
             return;
         }
         Console.WriteLine("MOZARIE_DESKTOP_READY");
+    }
+
+    void ResetExit()
+    {
+        exitReady = false;
+        pendingExit = null;
+    }
+
+    void CloseDirectly()
+    {
+        ResetExit();
+        Close();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (e.Cancel || e.CloseReason != CloseReason.UserClosing || !exitReady) return;
+        e.Cancel = true;
+        if (pendingExit != null) return;
+        try
+        {
+            pendingExit = Guid.NewGuid().ToString();
+            view.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(
+                new { type = "mozarie-exit-request", id = pendingExit }));
+        }
+        catch (InvalidOperationException)
+        {
+            ResetExit();
+            e.Cancel = false;
+        }
     }
 
     bool Trusted(string source)
@@ -138,7 +176,22 @@ sealed class DesktopHost : Form
         catch (InvalidOperationException) { return; }
         object type, id;
         Guid uuid;
-        if (message == null || !message.TryGetValue("type", out type) || type as string != "mozarie-drop"
+        if (message == null || !message.TryGetValue("type", out type)) return;
+        if (type as string == "mozarie-exit-ready")
+        {
+            exitReady = true;
+            return;
+        }
+        if (type as string == "mozarie-exit-result")
+        {
+            if (pendingExit == null || !message.TryGetValue("id", out id) || id as string != pendingExit) return;
+            pendingExit = null;
+            object approved;
+            if (message.TryGetValue("approved", out approved) && true.Equals(approved))
+                BeginInvoke(new Action(CloseDirectly));
+            return;
+        }
+        if (type as string != "mozarie-drop"
             || !message.TryGetValue("id", out id) || !Guid.TryParseExact(id as string, "D", out uuid))
             return;
 
