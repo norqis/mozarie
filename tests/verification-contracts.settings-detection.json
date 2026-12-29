@@ -215,6 +215,9 @@
       "testIds": [
         "python:tests.test_desktop_launcher.DesktopLauncherTests.test_window_close_releases_server_and_maintenance_lock_for_restart",
         "python:tests.test_desktop_launcher.DesktopLauncherTests.test_window_close_during_update_leaves_shutdown_to_updater",
+        "python:tests.test_desktop_launcher.ManagedDesktopTests.test_saved_browser_preferences_do_not_disable_managed_window",
+        "python:tests.test_desktop_launcher.ManagedDesktopTests.test_failed_navigation_never_announces_ready_or_opens_browser",
+        "python:tests.test_desktop_launcher.ManagedDesktopTests.test_update_closes_window_then_hands_prepared_paths_to_launcher",
         "python:tests.test_server.MozarieTests.test_main_configures_logging_and_schedules_one_browser_open"
       ]
     },

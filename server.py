@@ -78,6 +78,7 @@ def _startup_state(state_module):  # type: ignore[no-untyped-def]
 
 def main() -> None:
     LOGGER.setLevel(logging.INFO)
+    handoff = os.environ.get("MOZARIE_DESKTOP_HANDOFF")
     parser = argparse.ArgumentParser(description="Run Mozarie locally.")
     parser.add_argument("--port", type=int, default=None, help="Override the saved local port for this start only.")
     parser.add_argument("--recreate-workspace", action="store_true", help="Explicitly discard incompatible local project data before starting.")
@@ -107,10 +108,14 @@ def main() -> None:
                 raise SystemExit(1) from None
             url = f"http://127.0.0.1:{port}"
             LOGGER.info("Mozarieを起動しました: %s", url)
-            if state is None or state.settings["general"]["open_browser"]:
-                _schedule_browser_open(url, http_server)
             try:
-                http_server.serve_forever()
+                if handoff:
+                    from mozarie.desktop import serve_desktop
+                    serve_desktop(url, http_server)
+                else:
+                    if state is None or state.settings["general"]["open_browser"]:
+                        _schedule_browser_open(url, http_server)
+                    http_server.serve_forever()
             except KeyboardInterrupt:
                 pass
             finally:
@@ -133,6 +138,9 @@ def main() -> None:
         import subprocess
         temporary = http_server.mozarie_update_workspace
         try:
+            if handoff:
+                Path(handoff).write_text(f"{http_server.mozarie_update_source}\n{temporary}\n", encoding="utf-8")
+                raise SystemExit(10)
             environment = os.environ.copy()
             environment.update({
                 "MOZARIE_UPDATE_SOURCE": str(http_server.mozarie_update_source),

@@ -1,11 +1,13 @@
 """Windows UI launch contracts with isolated SDK, compiler and browser boundaries."""
 
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler
 import hashlib
 import io
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -13,6 +15,84 @@ import zipfile
 
 from mozarie import desktop
 import server
+
+
+class ManagedDesktopTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.handoff = self.root / "handoff"
+        self.handoff.touch()
+        self.enterContext(patch.dict(os.environ, MOZARIE_BROWSER="1", MOZARIE_DESKTOP_HANDOFF=str(self.handoff)))
+        self.enterContext(patch.object(server, "APP_DIR", self.root))
+        self.enterContext(patch("sys.argv", ["server.py"]))
+        self.browser = self.enterContext(patch("server._schedule_browser_open"))
+        self.stdout = self.enterContext(patch("sys.stdout", new_callable=io.StringIO))
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                if self.path == "/update":
+                    self.server.mozarie_update_requested = True
+                    self.server.shutdown()
+
+        self.http = self.enterContext(server.ThreadingHTTPServer(("127.0.0.1", 0), Handler))
+        self.enterContext(patch("server.ThreadingHTTPServer", return_value=self.http))
+        self.state = Mock(settings={"general": {"port": self.http.server_port, "open_browser": False}},
+                          cache_dir=self.root / "cache")
+        self.enterContext(patch("mozarie.state.STATE_STARTUP_ERROR", None))
+        self.enterContext(patch("mozarie.state.STATE", self.state))
+
+    def run_host(self, code):
+        # Real pipes and loopback HTTP, replacing only the interactive WebView executable.
+        def command(url):
+            return [sys.executable, "-c", code, url, str(self.root)]
+        with patch.object(desktop, "_host_command", command):
+            server.main()
+
+    ready = """
+import sys, urllib.request
+from pathlib import Path
+with urllib.request.urlopen(sys.argv[1], timeout=5) as response:
+    assert response.status == 200
+print('MOZARIE_DESKTOP_READY', flush=True)
+"""
+
+    def test_saved_browser_preferences_do_not_disable_managed_window(self):
+        self.run_host(self.ready)
+        self.assertEqual(self.stdout.getvalue().splitlines(), ["MOZARIE_DESKTOP_READY"])
+        self.browser.assert_not_called()
+        self.assertEqual(self.http.fileno(), -1)
+        self.state.shutdown.assert_called_once()
+        self.assertEqual(self.handoff.read_bytes(), b"")
+
+    def test_failed_navigation_never_announces_ready_or_opens_browser(self):
+        with self.assertRaisesRegex(RuntimeError, "WebView2"):
+            self.run_host("raise SystemExit(1)")
+        self.assertEqual(self.stdout.getvalue(), "")
+        self.browser.assert_not_called()
+        self.state.shutdown.assert_called_once()
+        with server.MaintenanceLock(self.root):
+            self.assertEqual(self.http.fileno(), -1)
+
+    def test_update_closes_window_then_hands_prepared_paths_to_launcher(self):
+        self.http.mozarie_update_workspace = self.root / "更新 workspace"
+        self.http.mozarie_update_source = self.http.mozarie_update_workspace / "本体"
+        self.http.mozarie_update_source.mkdir(parents=True)
+        with self.assertRaises(SystemExit) as result:
+            self.run_host(self.ready + """
+with urllib.request.urlopen(sys.argv[1] + '/update', timeout=5) as response:
+    assert response.status == 200
+assert sys.stdin.readline() == ''
+assert (Path(sys.argv[2]) / 'handoff').read_bytes() == b''
+(Path(sys.argv[2]) / 'closed').touch()
+""")
+        self.assertEqual(result.exception.code, 10)
+        self.assertTrue((self.root / "closed").exists())
+        self.state.shutdown.assert_called_once()
+        with server.MaintenanceLock(self.root):
+            self.assertEqual(self.handoff.read_text(encoding="utf-8").splitlines(),
+                             [str(self.http.mozarie_update_source), str(self.http.mozarie_update_workspace)])
 
 
 class DesktopLauncherTests(unittest.TestCase):
@@ -43,9 +123,10 @@ class DesktopLauncherTests(unittest.TestCase):
         self.enterContext(patch.object(desktop, "_ICON", icon))
         self.enterContext(patch.object(desktop, "_SHA256", hashlib.sha256(package.getvalue()).hexdigest()))
 
-        def compile_or_launch(command, *, cwd, check):
+        def compile_or_launch(command, *, cwd, check, creationflags=None):
             self.assertTrue(check)
             if command[0] == self.compiler:
+                self.assertEqual(creationflags, getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 self.assertIn("/platform:x64", command)
                 self.assertIn("/out:Mozarie.exe", command)
                 self.assertIn("/win32icon:" + str(icon), command)

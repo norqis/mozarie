@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -57,17 +58,38 @@ sealed class DesktopHost : Form
                 if (request.IsUserInitiated) OpenBrowser(request.Uri);
             };
             core.WebMessageReceived += OnMessage;
+            bool managed = !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("MOZARIE_DESKTOP_HANDOFF"));
+            if (managed) core.NavigationCompleted += OnStartupCompleted;
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 "if (window === top && location.origin === '" + start.GetLeftPart(UriPartial.Authority)
-                + "') window.__mozarieNativeDrop = true;");
+                + "') { window.__mozarieNativeDrop = true;"
+                + (managed ? " window.__mozarieDesktopLauncher = true;" : "") + " }");
             core.Navigate(start.AbsoluteUri);
+            if (managed)
+            {
+                await Task.Run(() => Console.ReadLine());
+                if (!IsDisposed) Close();
+            }
         }
-        catch (Exception)
+        catch (Exception error)
         {
             if (IsDisposed) return;
+            Console.Error.WriteLine(error);
             Environment.ExitCode = 1;
             Close();
         }
+    }
+
+    void OnStartupCompleted(object sender, CoreWebView2NavigationCompletedEventArgs args)
+    {
+        view.CoreWebView2.NavigationCompleted -= OnStartupCompleted;
+        if (!args.IsSuccess || args.HttpStatusCode >= 400)
+        {
+            Environment.ExitCode = 1;
+            BeginInvoke(new Action(Close));
+            return;
+        }
+        Console.WriteLine("MOZARIE_DESKTOP_READY");
     }
 
     bool Trusted(string source)

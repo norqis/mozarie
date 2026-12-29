@@ -121,6 +121,7 @@
       "observation": "依存準備と実行環境確認が完了し、完了案内が出る",
       "status": "automated",
       "testIds": [
+        "python:tests.test_runtime_profile_subprocess.RuntimeProfileSubprocessTests.test_app_setup_retries_failed_gpu_setup_and_preserves_existing_environment",
         "python:tests.test_updater.UpdaterTests.test_setup_batch_reports_venv_and_running_states_without_marking_ready"
       ]
     },
@@ -141,6 +142,7 @@
       "observation": "既存環境の確認が完了し、二重起動と誤認しない",
       "status": "automated",
       "testIds": [
+        "python:tests.test_runtime_profile_subprocess.RuntimeProfileSubprocessTests.test_app_setup_retries_failed_gpu_setup_and_preserves_existing_environment",
         "python:tests.test_updater.UpdaterTests.test_setup_batch_reports_venv_and_running_states_without_marking_ready",
         "python:tests.test_runtime_profile_subprocess.RuntimeProfileSubprocessTests.test_setup_marker_preserves_profiles_in_paths_with_punctuation"
       ]

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import urllib.request
 import zipfile
 
@@ -52,12 +53,42 @@ def build_host(cache: Path) -> Path:
             "/reference:System.Web.Extensions.dll", "/reference:System.Drawing.dll",
             "/reference:System.Windows.Forms.dll", *("/reference:" + name for name in _MANAGED),
             "/win32icon:" + str(_ICON), "/out:" + exe.name, _SOURCE,
-        ], cwd=stage, check=True)
+        ], cwd=stage, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         stage.rename(directory)
     return exe
 
 
-def launch(url: str) -> None:
+def _host_command(url: str) -> list[Path | str]:
     root = Path(os.environ["LOCALAPPDATA"]) / "Mozarie"
     exe = build_host(root / "desktop")
-    subprocess.run([exe, url, root / "WebView2"], cwd=exe.parent, check=True)
+    return [exe, url, root / "WebView2"]
+
+
+def launch(url: str) -> None:
+    command = _host_command(url)
+    subprocess.run(command, cwd=Path(command[0]).parent, check=True)
+
+
+def serve_desktop(url: str, server) -> None:
+    """The first side to finish closes the other before the maintenance lock is released."""
+    command = _host_command(url)
+    with subprocess.Popen(command, cwd=Path(command[0]).parent, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as host:
+        def serve():
+            try:
+                server.serve_forever()
+            finally:
+                # Update requested. EOF asks the form to close on its UI thread.
+                host.stdin.close()
+
+        worker = threading.Thread(target=serve)
+        worker.start()
+        try:
+            if host.stdout.readline().strip() != b"MOZARIE_DESKTOP_READY":
+                raise RuntimeError("WebView2 の起動に失敗しました。")
+            print("MOZARIE_DESKTOP_READY", flush=True)
+            if host.wait() != 0:
+                raise RuntimeError("WebView2 が異常終了しました。")
+        finally:
+            server.shutdown()
+            worker.join()
