@@ -34,6 +34,25 @@ test("SD-001 settings dialog exposes its tabs and footer actions", { timeout: 60
     for (const selector of ["#settingsSaveButton", "#settingsResetButton", "#settingsCloseButton"]) {
       await page.locator(selector).waitFor({ state: "visible" });
     }
+    const tabs = page.locator(".settings-tabs");
+    const footer = page.locator("#settingsDialog .dialog-actions");
+    for (const height of [900, 500]) {
+      await page.setViewportSize({ width: 1280, height });
+      const tabY = (await tabs.boundingBox()).y;
+      const actions = await footer.boundingBox();
+      assert.ok(tabY >= 0 && actions.y + actions.height <= height);
+      for (const tab of await page.locator(".settings-tab").all()) {
+        await tab.click();
+        if (await tab.getAttribute("data-settings-tab") === "shortcuts") {
+          assert.ok(await page.locator("#settingsPanelShortcuts").evaluate(panel => {
+            panel.scrollTop = panel.scrollHeight;
+            return panel.scrollTop > 0;
+          }));
+        }
+        assert.equal((await tabs.boundingBox()).y, tabY);
+        assert.equal((await footer.boundingBox()).y, actions.y);
+      }
+    }
   });
 });
 

@@ -15,7 +15,7 @@
       "sourceIds": [
         "SD-001"
       ],
-      "observation": "設定タブと保存・初期値・閉じるを表示する",
+      "observation": "設定タブと保存・初期値・閉じるを表示し、通常画面と高さの低い画面でタブを切り替えてもタブ列とフッターの位置を保ち、長い設定内容をスクロールできる",
       "status": "automated",
       "testIds": [
         "node:tests/test_settings_dialog_e2e.cjs::SD-001 settings dialog exposes its tabs and footer actions"
