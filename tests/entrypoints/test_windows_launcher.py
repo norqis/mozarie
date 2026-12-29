@@ -72,7 +72,7 @@ class WindowsLauncherTests(unittest.TestCase):
         ], check=True, cwd=directory)
 
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "一時 テスト"
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "一時 テスト"
         (self.root / "mozarie").mkdir(parents=True)
         (self.root / "mozarie/__init__.py").touch()
         for name, code in [("mozarie/runtime_profile.py", PREFLIGHT), ("updater.py", UPDATER), ("server.py", SERVER)]:
