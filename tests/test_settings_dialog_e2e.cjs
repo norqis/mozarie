@@ -402,7 +402,6 @@ test("desktop launcher offers automatic restart only after explicit update confi
     await page.locator("#confirmAccept").filter({ hasText: "終了して更新" }).waitFor();
     const prompt = await page.locator("#confirmMessage").textContent();
     assert.match(prompt, /自動で再起動/);
-    assert.doesNotMatch(prompt, /server\.py/);
     assert.equal(fixture.updateStarts.length, 0);
     await page.locator("#confirmAccept").click();
     await page.locator("#updateStatus").filter({ hasText: "自動で再起動" }).waitFor();

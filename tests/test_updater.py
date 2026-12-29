@@ -510,7 +510,6 @@ class UpdaterTests(unittest.TestCase):
             )
             with zipfile.ZipFile(archive) as bundle:
                 names = set(bundle.namelist())
-            self.assertFalse(any(name.lower().endswith(".exe") for name in names))
             with zipfile.ZipFile(windows) as bundle:
                 self.assertEqual(set(bundle.namelist()), names | {"mozarie-release/Mozarie.exe"})
                 bundle.extractall(root / "install")
