@@ -2410,10 +2410,11 @@
       "sourceIds": [
         "SD-145"
       ],
-      "observation": "サーバーを開始せず、ONNX Runtimeの状態が一致しないことと`setup.bat`で修復する案内をCMDへ表示する",
+      "observation": "実行環境が未設定または不正な場合は、サーバーの起動前にセットアップを案内する",
       "status": "automated",
       "testIds": [
-        "python:tests.test_updater.UpdaterTests.test_run_with_missing_or_invalid_marker_requires_setup",
+        "python:tests.entrypoints.test_windows_launcher.WindowsLauncherTests.test_missing_or_invalid_markers_offer_setup_before_server_start",
+        "python:tests.entrypoints.test_windows_launcher.WindowsLauncherTests.test_broken_runtime_repaired_before_start",
         "python:tests.test_updater.UpdaterTests.test_marker_and_runtime_mismatch_fails_before_pip_or_ready_change"
       ]
     },
@@ -2425,7 +2426,7 @@
       "observation": "実GPU・モデルは読み込まない",
       "status": "automated",
       "testIds": [
-        "python:tests.test_updater.UpdaterTests.test_run_with_missing_or_invalid_marker_requires_setup",
+        "python:tests.entrypoints.test_windows_launcher.WindowsLauncherTests.test_missing_or_invalid_markers_offer_setup_before_server_start",
         "python:tests.test_updater.UpdaterTests.test_marker_and_runtime_mismatch_fails_before_pip_or_ready_change"
       ]
     },

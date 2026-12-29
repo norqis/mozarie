@@ -171,7 +171,7 @@
       "observation": "ページを開け、設定と画像読み込みが使える",
       "status": "automated",
       "testIds": [
-        "python:tests.test_updater.UpdaterTests.test_run_honors_explicit_mozarie_python_without_creating_a_venv",
+        "python:tests.entrypoints.test_windows_launcher.WindowsLauncherTests.test_explicit_python_starts_without_creating_a_venv",
         "node:tests/app/test_startup_catalog_and_detection_controls.cjs::application startup, catalog state, and detection controls",
         "node:tests/test_import_picker_e2e.cjs::import picker browser coverage"
       ]
@@ -181,9 +181,9 @@
       "sourceIds": [
         "WS-003"
       ],
-      "observation": "run.batから実ブラウザーが開き、ページへ接続できることを確認する。",
+      "observation": "Mozarie.exeから専用ウィンドウが開き、ページへ接続できることを確認する。",
       "status": "retired",
-      "retirementReason": "Windowsデスクトップと既定ブラウザーでの観測は対象外とする。既定ブラウザーの起動と実ウィンドウ表示はheadless CIから観測できない。"
+      "retirementReason": "Windowsの専用ウィンドウの実表示はheadless CIから観測できない。"
     },
     {
       "key": "WS-004.1",

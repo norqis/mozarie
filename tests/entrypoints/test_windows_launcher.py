@@ -84,18 +84,38 @@ class WindowsLauncherTests(unittest.TestCase):
         (env / ".mozarie-ready").touch()
         (env / ".mozarie-runtime.json").write_text('{"schema":1,"profile":"cpu"}')
 
-    def launch(self, choice="cpu", expected=0):
+    def launch(self, choice="cpu", expected=0, **environment):
         calls = self.root / "calls"
         calls.unlink(missing_ok=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith("MOZARIE_")}
         result = subprocess.run(
             [self.exe, sys.executable, choice], cwd=self.root, timeout=30, capture_output=True,
             text=True, encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW,
-            env={**env, "TEMP": str(self.root), "TMP": str(self.root), "LOCALAPPDATA": str(self.root)},
+            env={**env, **environment, "TEMP": str(self.root), "TMP": str(self.root), "LOCALAPPDATA": str(self.root)},
         )
         self.assertEqual(result.returncode, expected, result.stderr)
         self.calls = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
         return result.stdout.splitlines()
+
+    def test_explicit_python_starts_without_creating_a_venv(self):
+        self.assertEqual(self.launch(MOZARIE_PYTHON=sys.executable, MOZARIE_RUNTIME="cpu"), ["ready"])
+        self.assertEqual(self.calls[0], self.preflight)
+        self.assertRegex(self.calls[1], r"^server \d+ \d+$")
+        self.assertFalse((self.root / ".venv").exists())
+
+    def test_missing_or_invalid_markers_offer_setup_before_server_start(self):
+        self.installed()
+        profile = self.root / ".venv/.mozarie-runtime.json"
+        (self.root / ".venv/.mozarie-ready").unlink()
+        self.assertEqual(self.launch("cancel"), ["choose cpu"])
+        self.assertEqual(self.calls, [])
+        (self.root / ".venv/.mozarie-ready").touch()
+        profile.unlink()
+        self.assertEqual(self.launch("cancel"), ["choose directml"])
+        self.assertEqual(self.calls, [])
+        profile.write_text("{not-json")
+        self.assertEqual(self.launch("cancel"), ["choose directml"])
+        self.assertEqual(self.calls, [])
 
     def test_first_run_requires_consent_then_installs_selected_profile_and_starts(self):
         (self.root / "python-missing").touch()

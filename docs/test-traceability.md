@@ -216,7 +216,7 @@ node --test tests/test_verification_contracts.cjs
 
 SD-017.1 の `tests/test_desktop_launcher.py` は、一時フォルダーと実際のHTTPサーバーを使い、専用ウィンドウの正常終了でサーバーが停止し、保守ロックを再取得して再起動できることを確認する。ブラウザー指定・起動失敗時はサーバーを停止せず、更新開始後の停止は更新処理に任せる。
 
-SV-011.1 の `tests/test_import_drop_contract.cjs` は、専用ウィンドウから受け取った親フォルダー内の画像とドロップした画像が同一の場合だけ親を保持し、それ以外では従来のフォルダー選択経路を残すことを確認する。`tests/test_desktop_launcher.py` は通信・コンパイラー・プロセス起動を置換し、検証済みビルドの再利用、favicon.icoの埋め込み指定とアイコン変更時の再ビルド、ハッシュ不一致時の実行拒否、コンパイラー欠落・起動失敗時のブラウザーへの切り替え、`run.bat --browser` で専用ウィンドウの準備を省くことを確認する。
+SV-011.1 の `tests/test_import_drop_contract.cjs` は、専用ウィンドウから受け取った親フォルダー内の画像とドロップした画像が同一の場合だけ親を保持し、それ以外では従来のフォルダー選択経路を残すことを確認する。`tests/test_desktop_launcher.py` は通信・コンパイラー・プロセス起動を置換し、検証済みビルドの再利用、favicon.icoの埋め込み指定とアイコン変更時の再ビルド、ハッシュ不一致時の実行拒否、コンパイラー欠落・起動失敗時のブラウザーへの切り替え、`MOZARIE_BROWSER=1` で `server.py` を実行すると専用ウィンドウの準備を省くことを確認する。
 
 SV-011.1 の `tests/test_browser_save_runtime.cjs` は、PNGをJPEGに変換して上書きする際、保存確定後にIndexedDBの上書き記録を再読込すると権限が失われる状況を再現する。ドロップ時のアクセス権を使って再読込を避け、変換後のJPEGだけを残し、サーバーへ保存完了を通知することを確認する。
 
@@ -357,14 +357,14 @@ SD-061.3 の `detection/test_exclusion_memory.py` は24候補での作業メモ�
 
 順番入替の適用中は、画像ボタンの無効化を解除する印を保持する。`gallery/test_catalog_reorder_e2e.cjs` の `reorder apply success/failure/stale restores visible cards after an idle poll without scrolling` は実ポインタードラッグから適用し、HTTP応答待ちに実際のジョブ状態を取得する。適用完了直後にスクロールせず、表示中カードの無効化・薄い表示が解除され、画像をクリックして開けることを確認する。保存失敗時の編集継続と古い一覧の再同期でも解除を検証する。
 
-更新前の検証は `tests/http/test_update_preparation.py` が実HTTPとネットワーク境界で通信・整合性・ZIP構造・VERSION不一致を再現し、本体継続、予約解除、同じ画面からの再POST成功、成功時だけの終了を検証する。`tests/test_settings_dialog_e2e.cjs` は準備表示・二重実行防止・失敗後の再試行を実Chromiumで確認する。`tests/test_updater.py` は公開用 `scripts/build-release.py` そのものが作るZIPを現行とv0.5.13のupdaterで展開し、検証済み更新は再取得・再確認入力をせず既存のインストールへ進むこと、update.batが空白・日本語パスを実プロセスで転送することを確認する。`tests/entrypoints/test_server_and_updater_entrypoints.py` は本体の保守ロックを解放してから子プロセスを起動し、子の終了を待たず本体を終了できること、起動失敗時に一時データを片付けることを確認する。
+更新前の検証は `tests/http/test_update_preparation.py` が実HTTPとネットワーク境界で通信・整合性・ZIP構造・VERSION不一致を再現し、本体継続、予約解除、同じ画面からの再POST成功、成功時だけの終了を検証する。`tests/test_settings_dialog_e2e.cjs` は準備表示・二重実行防止・失敗後の再試行を実Chromiumで確認する。`tests/test_updater.py` は公開用 `scripts/build-release.py` そのものが作るZIPを現行のupdaterで展開し、検証済み更新は再取得・再確認入力をせず既存のインストールへ進むこと、update.batが空白・日本語パスを実プロセスで転送することを確認する。`tests/entrypoints/test_server_and_updater_entrypoints.py` は本体の保守ロックを解放してから子プロセスを起動し、子の終了を待たず本体を終了できること、起動失敗時に一時データを片付けることを確認する。
 
 連番コピーでもファイル名末尾を編集できる。`gallery/test_catalog_reorder_e2e.cjs` は入力値が保存要求まで維持されること、`saving/test_filename_only_save.py` は連番のみ・先頭・末尾の各配置で末尾を一回だけ付け、実ファイル保存・同名衝突の事前検出・元画像保持・保存後の空staging削除を確認する。`.mozarie-staging` は同一ドライブで保存を確定するための一時領域として維持する。既存 `test_recursive_save_rename.py` と `saving/test_apply_staging_failures.py` が空フォルダー削除、稼働中内容保持、失敗と再試行を確認する。
 連番保存の実HTTP・Chromium試験 `gallery/catalog_numbered_save_live_browser.cjs` と `test_catalog_order_and_numbering.py` は、任意の末尾を入力し、各連番配置・確認済みフィルターで実出力名と元bytesを照合し、上書きでは末尾を追加しないことを確認する。`test_workspace_contract_browser.cjs` のfixtureは起動Promiseとworkspace送信の完了を待ってから閉じ、通信途中の切断をテストの終了条件にしない。
 検証済み更新はWindowsの親プロセス終了を待ってからインストールし、読み込み済みDLLを本体側に残さない。updaterの実プロセスハンドル試験で親終了前の待機と終了後の再開、entrypoint試験で成功・失敗・中断すべての一時領域削除を検証する。一時領域以外と領域外のsourceは削除しない。
 更新準備の一時領域削除に失敗しても、先に予約を解除する。HTTP試験はOSの削除失敗を注入し、エラー応答、本体継続、同一画面からの次の更新成功を確認する。
 
-更新は取得・検証と「終了して更新」を別操作にする。`tests/http/test_update_preparation.py` は検証後も本体継続、準備済みの再取得では同じ領域を再利用、明示開始だけ終了、キャンセル後の削除・再試行、未準備での開始拒否を実HTTPで検証する。`tests/test_settings_dialog_e2e.cjs` は検証後の確認ボタン、キャンセル、画面再読込み後の復帰、起動方法別の再起動案内（Mozarie.exeは自動、run.batは手動）と開始後の二重操作防止を確認する。`tests/test_import_picker_e2e.cjs` は更新通知の閉じるボタンで通知を閉じてから設定を開けることを確認する。`test_exit_without_update_cleans_prepared_files_without_launching_updater` は未開始のまま本体を終了した場合の一時領域削除を検証する。
+更新は取得・検証と「終了して更新」を別操作にする。`tests/http/test_update_preparation.py` は検証後も本体継続、準備済みの再取得では同じ領域を再利用、明示開始だけ終了、キャンセル後の削除・再試行、未準備での開始拒否を実HTTPで検証する。`tests/test_settings_dialog_e2e.cjs` は検証後の確認ボタン、キャンセル、画面再読込み後の復帰、起動方法別の再起動案内（Mozarie.exeは自動、Pythonから起動した場合はserver.pyを手動で再実行）と開始後の二重操作防止を確認する。`tests/test_import_picker_e2e.cjs` は更新通知の閉じるボタンで通知を閉じてから設定を開けることを確認する。`test_exit_without_update_cleans_prepared_files_without_launching_updater` は未開始のまま本体を終了した場合の一時領域削除を検証する。
 
 更新バッチの自己置換は `test_update_batch_self_replacement_preserves_exit_status_across_releases` が実CMDで検証する。v0.5.39・v0.5.42のGit公開アーカイブ内のバッチから現行へ、現行から先頭の長さが変わる次版への更新で、成功・更新不要・中断・失敗の終了コードと余計なコマンドの未実行を確認する。検証済みsource・一時領域・親PIDは環境変数で渡し、日本語と空白の保持、一部だけ指定された場合の拒否、通常の手動更新、起動失敗時の後始末をupdaterとserverの試験で確認する。
 
@@ -420,15 +420,15 @@ ED-004.1・ED-008.1・ED-009.1・ED-010.1・ED-014.1・ED-112.2は tests/editor/
 
 領域計算Workerの実際の例外でも、翻訳済みエラーを表示し、マスク・履歴を変更せず全ツールの操作ロックを解除する。新しいPython編集テストは標準unittest探索の対象とし、CIの収集manifestでも台帳との一致を検証する。
 
-### Windows 配布と従来版からの移行
+### Windows 版の配布と更新
 
-`tests/test_updater.py` で、同じコミットから作った Windows 版の直下と更新 ZIP の `mozarie/` に同一の `Mozarie.exe` が入り、更新 ZIP が現行版と v0.5.13 で展開できることを確認する。従来の `run.bat` は初回のみ起動ファイルを直下へコピーし、既存ファイルを上書きせず指定の Python で起動する。
+`tests/test_updater.py` の `test_windows_download_and_update_keep_one_installed_launcher` は、Windows 版の直下に `Mozarie.exe` が入り、更新 ZIP は実行ファイルを含まずインストール済みの起動ファイルが維持されることを確認する。
 
 ### 専用ウィンドウの起動・終了と更新の引き渡し（SD-017.1）
 
 `tests/test_desktop_launcher.py` の `ManagedDesktopTests` は画面の代わりに子プロセスを起動し、ループバック通信と標準入出力で起動完了、起動失敗、通常終了、更新終了を検証する。ブラウザー設定にかかわらず専用画面を使い、失敗時はブラウザーを開かない。更新時は画面の終了後に検証済みの日本語パスを渡し、終了コード 10 でランチャーに戻る。Windows の実画面表示は検証対象外。
 
-WS-001・WS-002 のアプリ内セットアップは tests/test_runtime_profile_subprocess.py で、指定した Python から対話なしで環境を作成し、初回 GPU 確認失敗後の再試行で完了すること、既存環境は失敗時にも残すことを検証する。依存パッケージの取得と実機での GPU 確認は代替する。
+WS-001・WS-002 のアプリ内セットアップは `tests/test_runtime_profile_subprocess.py` で、指定した Python から対話なしで環境を作成し、初回 GPU 確認失敗後の再試行で完了すること、既存環境は失敗時にも残すことを検証する。手動セットアップの完了時は、配布版で `Mozarie.exe`、ソース環境で仮想環境の Python と `server.py` を案内する。依存パッケージの取得と実機での GPU 確認は代替する。
 
 ## Windows 版の起動と更新
 

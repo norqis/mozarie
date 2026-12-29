@@ -23,10 +23,10 @@ You need 64-bit Windows and an internet connection for setup. Mozarie installs P
 
 Drop an image into the dedicated window to overwrite it without selecting its parent folder again. **Changing the extension in overwrite mode replaces the original file with the new file.**
 
-If you used the in-app updater in an older release, run `run.bat` once to create `Mozarie.exe` in the same folder. The `mozarie.zip` update package supports older versions.
+Mozarie uses `mozarie.zip` for in-app updates. For a new installation, use `mozarie-windows.zip`, which includes `Mozarie.exe`.
 
 <details>
-<summary>Legacy setup and launch with batch files</summary>
+<summary>Manual setup and launch with Python</summary>
 
 - 64-bit Python (Python Launcher `py`)
   - NVIDIA/CUDA: Python 3.11–3.14
@@ -56,15 +56,14 @@ $env:MOZARIE_RUNTIME = "directml"
 
 Do not mix the CUDA and DirectML ONNX Runtime packages in the same `.venv`. If an existing environment does not match the selected backend, `setup.bat` stops without changing its packages. To switch backends, back up `.venv` if needed, remove it, and run `setup.bat` again.
 
-`run.bat` does not start when its `.venv` setup information is missing; run `setup.bat` again.
-
-#### Run
+#### Open in your browser
 
 ```powershell
-.\run.bat
+$env:MOZARIE_BROWSER = "1"
+& ".\.venv\Scripts\python.exe" .\server.py
 ```
 
-Use `.\run.bat --browser` to open your usual browser. Use the same browser profile and port as before to access existing file permissions and recover pending saves.
+If automatic browser launch is disabled, open the URL shown in the terminal. Use the same browser profile and port as before to access existing file permissions and recover pending saves.
 
 </details>
 
@@ -131,7 +130,7 @@ For GPU processing, select a GPU in **Settings > Detection**. CPU assists unsupp
 
 Open **Settings > Info > Check for updates**. If a new version is available, select **Update**, then **Download and verify**. After verification, choose **Exit and update**. Mozarie closes and restarts automatically when the update finishes. Your settings, models, and working images stay in place.
 
-If you launched with `run.bat`, restart Mozarie manually after the update. You can also close Mozarie and run `update.bat`.
+If you launched with Python, run `server.py` again after the update. You can also close Mozarie and run `update.bat`.
 
 ## Troubleshooting
 

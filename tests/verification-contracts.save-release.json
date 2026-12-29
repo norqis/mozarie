@@ -1091,11 +1091,11 @@
       "sourceIds": [
         "SV-063"
       ],
-      "observation": "公開用ZIPは`server.py`、`mozarie`、`static`、`config/defaults.json`、`run.bat`、`setup.bat`、`update.bat`、`VERSION`、`README.md`、`LICENSE`、`.gitignore`、`.gitattributes`を含む。",
+      "observation": "公開用ZIPには本体とsetup.bat、update.batが入る。Windows版のみ直下にMozarie.exeがあり、更新後も同じ起動ファイルを使える。",
       "status": "automated",
       "testIds": [
         "python:tests.test_runtime_contract.RuntimeContractTests.test_release_archive_excludes_development_only_files",
-        "python:tests.test_updater.UpdaterTests.test_next_release_archive_is_accepted_by_v0513_updater"
+        "python:tests.test_updater.UpdaterTests.test_windows_download_and_update_keep_one_installed_launcher"
       ]
     },
     {
@@ -1107,7 +1107,7 @@
       "status": "automated",
       "testIds": [
         "python:tests.test_runtime_contract.RuntimeContractTests.test_release_archive_excludes_development_only_files",
-        "python:tests.test_updater.UpdaterTests.test_next_release_archive_is_accepted_by_v0513_updater"
+        "python:tests.test_updater.UpdaterTests.test_windows_download_and_update_keep_one_installed_launcher"
       ]
     },
     {

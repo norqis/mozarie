@@ -90,7 +90,7 @@ class RuntimeProfileSubprocessTests(unittest.TestCase):
                 self.assertIn("[5/5]", output)
                 if gpu_result:
                     self.assertIn("GPU or runtime verification failed", output)
-                self.assertNotIn("Run run.bat", output)
+                self.assertNotIn("Setup complete.", output)
                 self.assertNotIn("Press any key", output)
                 return result.returncode
 
@@ -100,6 +100,18 @@ class RuntimeProfileSubprocessTests(unittest.TestCase):
             self.assertTrue(ready.is_file())
             marker = venv / ".mozarie-runtime.json"
             self.assertEqual(json.loads(marker.read_text(encoding="utf-8"))["profile"], "cuda")
+            for executable, instruction in ((False, r".\.venv\Scripts\python.exe server.py"), (True, "Mozarie.exe")):
+                if executable:
+                    (app / "Mozarie.exe").touch()
+                manual = subprocess.run(
+                    ["cmd.exe", "/d", "/c", "setup.bat", "--locked"], cwd=app,
+                    env=os.environ | {"MOZARIE_BOOTSTRAP_PYTHON": "", "MOZARIE_RUNTIME": "cuda",
+                                      "GPU_RESULT": "0", "PIP_NO_INPUT": "1"},
+                    input="\n", capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    creationflags=subprocess.CREATE_NO_WINDOW, timeout=30,
+                )
+                self.assertEqual(manual.returncode, 0, manual.stdout + manual.stderr)
+                self.assertIn(instruction, manual.stdout)
             self.assertNotEqual(setup(1), 0)
             self.assertTrue(marker.is_file())
             self.assertFalse(ready.exists())

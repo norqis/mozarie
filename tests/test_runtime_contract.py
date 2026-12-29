@@ -28,7 +28,7 @@ class RuntimeContractTests(unittest.TestCase):
             names = set(package.namelist())
         required = {
             "server.py", "mozarie/__init__.py", "static/index.html", "config/defaults.json",
-            "run.bat", "setup.bat", "update.bat", "VERSION", "README.md", "LICENSE",
+            "mozarie/launcher.cs", "setup.bat", "update.bat", "VERSION", "README.md", "LICENSE",
             ".gitignore", ".gitattributes",
         }
         self.assertLessEqual(required, names)

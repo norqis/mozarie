@@ -382,12 +382,12 @@ test("SD-096 update check shows current and latest versions then starts the conf
     await page.locator("#confirmAccept").filter({ hasText: "終了して更新" }).waitFor();
     assert.equal(fixture.updateStarts.length, 0);
     assert.equal(fixture.updatePreparations.length, 1);
-    assert.match(await page.locator("#confirmMessage").textContent(), /run\.bat/);
+    assert.match(await page.locator("#confirmMessage").textContent(), /Mozarie\.exe.*server\.py/);
     assert.equal(await page.locator("#confirmNeverShow").isVisible(), false);
     await page.locator("#confirmAccept").click();
     await updateStarted;
     assert.equal(fixture.updateStarts.length, 1);
-    await page.waitForFunction(() => document.querySelector("#updateStatus").textContent.includes("run.bat"));
+    await page.waitForFunction(() => document.querySelector("#updateStatus").textContent.includes("server.py"));
   });
 });
 
@@ -402,7 +402,6 @@ test("desktop launcher offers automatic restart only after explicit update confi
     await page.locator("#confirmAccept").filter({ hasText: "終了して更新" }).waitFor();
     const prompt = await page.locator("#confirmMessage").textContent();
     assert.match(prompt, /自動で再起動/);
-    assert.doesNotMatch(prompt, /run\.bat/);
     assert.equal(fixture.updateStarts.length, 0);
     await page.locator("#confirmAccept").click();
     await page.locator("#updateStatus").filter({ hasText: "自動で再起動" }).waitFor();
@@ -438,7 +437,7 @@ test("update preparation stays visible, prevents duplicate starts and permits re
     await page.locator("#confirmAccept").filter({ hasText: "終了して更新" }).waitFor();
     assert.equal(fixture.updateStarts.length, 0);
     await page.locator("#confirmAccept").click();
-    await page.waitForFunction(() => document.querySelector("#updateStatus").textContent.includes("run.bat"));
+    await page.waitForFunction(() => document.querySelector("#updateStatus").textContent.includes("server.py"));
     assert.equal(fixture.updateStarts.length, 1);
   });
 });
@@ -468,7 +467,7 @@ test("verified update waits for the explicit exit action and can be cancelled or
     await page.locator("#settingsButton").click();
     await prepare();
     await page.locator("#confirmAccept").click();
-    await page.waitForFunction(() => document.querySelector("#updateStatus").textContent.includes("run.bat"));
+    await page.waitForFunction(() => document.querySelector("#updateStatus").textContent.includes("server.py"));
     assert.equal(fixture.updateStarts.length, 1);
   });
 });
