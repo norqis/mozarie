@@ -2661,6 +2661,7 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
   const closeDialogs = async () => page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close()));
   const click = async (id) => {
     if (id !== "errorDialogClose" && await page.locator("#errorDialog").evaluate((dialog) => dialog.open)) await page.locator("#errorDialogClose").click();
+    if (id === "updateToastClose") await page.locator("#updateNotification:popover-open").waitFor();
     const before = await snapshot();
     await page.locator(`#${id}`).click();
     await assertResult(id, before);

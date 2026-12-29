@@ -292,6 +292,7 @@ test("project deletion removes only opted-in original files after approval and r
     await page.locator("#projectButton").click(); await page.locator("#projectOpenList").click();
     await page.locator('#projectListBody [data-project-action="open"]').click();
     await page.locator("#projectDetailDelete").click();
+    assert.equal(await page.evaluate(() => document.activeElement.id), "projectDeleteCancel");
     const choice = page.getByRole("checkbox", { name: "画像データも削除する" });
     const confirm = page.locator("#projectDeleteConfirm");
     assert.equal(await choice.isChecked(), false);

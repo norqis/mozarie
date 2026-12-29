@@ -436,4 +436,4 @@ WS-001・WS-002 のアプリ内セットアップは tests/test_runtime_profile_
 
 `tests/http/test_project_http_endpoints.py` の `test_delete_project_images_*` は、登録済み画像の限定、処理中の拒否、削除準備中の変更抑止、元画像の差し替え、ブラウザー側の削除完了確認、一部失敗後の再試行、応答消失時の再送を検証する。通常の削除で元画像が残ることは `tests/workspace/test_project_catalog_lifecycle.py` で確認する。
 
-WS-080 のプロジェクト削除は `tests/workspace/test_project_manager_details_e2e.cjs` で、画像データ削除の初期オフ、警告・確定文言の切替、キャンセル後の初期化を確認する。Chromium の一時ストレージ上で処理中の拒否、元画像変更時の中断、登録画像のみの削除、応答喪失時の同一トークン再試行、成功後の保存済み参照の解放を検証する。OS の権限ダイアログは対象外。
+WS-080 のプロジェクト削除は `tests/workspace/test_project_manager_details_e2e.cjs` で、「キャンセル」への初期フォーカス、画像データ削除の初期オフ、警告・確定文言の切替、キャンセル後の初期化を確認する。Chromium の一時ストレージ上で処理中の拒否、元画像変更時の中断、登録画像のみの削除、応答喪失時の同一トークン再試行、成功後の保存済み参照の解放を検証する。OS の権限ダイアログは対象外。
