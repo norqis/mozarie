@@ -104,6 +104,7 @@ const USER_ERROR_CODES = {
   mosaic_preview_failed: "mosaic_preview_failed",
   numbering_overflow: "numbering_overflow",
   numbering_limit: "numbering_limit",
+  browser_numbering_source_conflict: "browser_numbering_source_conflict",
   internal_error: "internal_error",
   update_preparation_failed: "update_preparation_failed",
 };

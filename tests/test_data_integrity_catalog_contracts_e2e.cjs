@@ -305,6 +305,60 @@ test("missing originals and failed thumbnails stay local and recover only on exp
   });
 });
 
+test("browser file imports bind each parent to a stable source through parallel upload and restore", async () => {
+  const initial = catalog(1);
+  await openFixture(initial, async ({ page, url, setCatalog }) => {
+    const published = [...initial]; const fresh = {}; const restored = {};
+    await page.route("**/api/import/file", async (route) => {
+      const headers = route.request().headers();
+      const imageId = headers["x-mozarie-name"];
+      const restore = headers["x-mozarie-import-intent"] === "restore";
+      (restore ? restored : fresh)[imageId] = headers["x-mozarie-source-id"];
+      if (imageId === "bad.png") return route.fulfill({ status: 400, json: { error_code: "image_read_failed" } });
+      if (!restore) {
+        published.push({ ...initial[0], id: imageId, relativePath: imageId });
+        setCatalog(published);
+      }
+      await route.fulfill({ json: { imported: [{ clientKey: headers["x-mozarie-client-key"], imageId }] } });
+    });
+    await gotoCatalog(page, url, 1);
+    const catalogGeneration = await page.evaluate(() => state.serverCatalogGeneration);
+    await page.route("**/api/images", (route) => route.fulfill({ json: {
+      images: published, project: { id: "parallel-import", status: "working" }, readOnly: false, catalogGeneration,
+    } }));
+    const result = await page.evaluate(async () => {
+      await appStartup;
+      const root = await navigator.storage.getDirectory();
+      const files = [];
+      for (const [i, branch] of ["left", "right", "left", null, null, "right"].entries()) {
+        const dir = await root.getDirectoryHandle(branch || "unknown", { create: true });
+        const parent = await dir.getDirectoryHandle("album", { create: true });
+        const handle = await parent.getFileHandle(i === 5 ? "bad.png" : i + ".png", { create: true });
+        files.push({ handle, parentHandle: branch ? parent : null });
+      }
+      state.project = { id: "parallel-import" };
+      state.settings.importing.parallelism = 4;
+      const session = beginImportSession();
+      session.catalogId = state.project.id; session.sourceId = "first-source";
+      await importFileHandles(files, session);
+      const rows = (await rememberedProjectSources(session.catalogId)).files;
+      const live = Object.fromEntries([...state.sourceAccess].map(([id, entry]) => [id, entry.sourceId]));
+      document.querySelector("#importFailuresDialog").close();
+      await importProjectFileHandles(rows.map((row) => ({ ...row, sourceId: "previous-shared-id" })), session.catalogId);
+      return { live, persisted: Object.fromEntries(rows.map((row) => [row.imageId, row.sourceId])) };
+    });
+    assert.equal(fresh["0.png"], "first-source");
+    assert.equal(fresh["2.png"], fresh["0.png"]);
+    assert.equal(fresh["bad.png"], fresh["1.png"]);
+    assert.equal(fresh["3.png"], fresh["4.png"]);
+    assert.equal(new Set(Object.values(fresh)).size, 3);
+    delete fresh["bad.png"];
+    assert.deepEqual(result.live, fresh);
+    assert.deepEqual(result.persisted, fresh, "the rejected file leaves no pending source");
+    assert.deepEqual(restored, Object.fromEntries(Object.keys(fresh).map((name) => [name, "previous-shared-id"])));
+  });
+});
+
 test("browser imports publish valid files around corrupt inputs and preserve the catalog when all fail", { timeout: 60000 }, async () => {
   const initial = catalog(1);
   await openFixture(initial, async ({ page, url, setCatalog }) => {

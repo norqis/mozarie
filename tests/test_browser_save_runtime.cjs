@@ -55,7 +55,7 @@ function sourceBlob(name, size, lastModified) {
   return new File([new Uint8Array(size)], name, { type: "image/png", lastModified });
 }
 
-function createRuntime({ commit, copy = null, deleteOriginal = false, renderBinary = null, renderToken = "runtime-render-token", entries = null, initialImages = null, removeCatalog = null, saveStatus = null, saveCancel = null, reserve = null, pickOutputDirectory = null, sharedStorage = null, timerQueue = null }) {
+function createRuntime({ commit, copy = null, deleteOriginal = false, renderBinary = null, renderToken = "runtime-render-token", entries = null, initialImages = null, removeCatalog = null, saveStatus = null, saveCancel = null, reserve = null, pickOutputDirectory = null, sharedStorage = null, timerQueue = null, prepare = null, saveSettings = null }) {
   const preparedEntries = entries || [{ imageId: "image-1", relativePath: "nested/source.png", candidateRevision: 7, deleteOriginal }];
   let catalogImages = initialImages || [{ id: "image-1", relativePath: "nested/source.png", width: 32, height: 32, candidateCount: 1, enabledCandidateCount: 1 }];
   const elements = new Map();
@@ -147,10 +147,12 @@ function createRuntime({ commit, copy = null, deleteOriginal = false, renderBina
         return jsonResponse({ images: catalogImages });
       }
       requests.push({ path: requestPath, options });
+      if (requestPath === "/api/settings?status=0" && saveSettings) return saveSettings(JSON.parse(options.body));
       if (requestPath === "/api/output-directory/status") {
         return jsonResponse({ path: context.__browserSaveRuntime.state.settings.saving.default_output_directory, state: "ready" });
       }
       if (requestPath === "/api/save/prepare") {
+        if (prepare) return prepare(JSON.parse(options.body));
         return jsonResponse({ entries: preparedEntries });
       }
       if (requestPath === "/api/save/reserve") return jsonResponse(await (reserve || (() => ({ state: "rendering" })))({ options, requests }));
@@ -2133,6 +2135,72 @@ async function runSaveKeepsCatalogueAndEditorStateCase() {
   assert.deepEqual(Array.from(runtime.state.hiddenImageIds), [second.id], "saving does not change hidden state");
   assert.equal(runtime.requests.some((request) => request.path === "/api/catalog/remove"), false, "saving never removes list entries");
 }
+
+nodeTest("directory numbering reconnects dropped parents once and reuses directory identities before save preparation", async (t) => {
+  const images = Array.from({ length: 100 }, (_, i) => ({ id: "file-" + i, relativePath: i + ".png", sourceKind: "session" }));
+  const prepare = t.mock.fn(() => jsonResponse({ errorCode: "numbering_overflow" }, 400));
+  const runtime = createRuntime({ initialImages: images, prepare });
+  const files = new Map();
+  const same = t.mock.fn(async function (other) { return this.key === other.key; });
+  const directory = (key, name) => ({ key, name, isSameEntry: same, queryPermission: async () => "granted",
+    async getFileHandle(filename) { return files.get(filename); } });
+  const first = directory(1, "pages");
+  const dirs = [first, directory(2, "pages"), directory(1, "PAGES"), directory(3, "other")];
+  for (const [index, image] of images.entries()) {
+    const fileHandle = { name: image.relativePath, async isSameEntry(other) { return this === other; },
+      async getFile() { return sourceBlob(this.name, 3, 34); } };
+    files.set(image.relativePath, fileHandle);
+    runtime.state.sourceAccess.set(image.id, { fileHandle, parentHandle: index < 2 ? null : dirs[index % 4] });
+  }
+  runtime.window.showDirectoryPicker = t.mock.fn(async () => first);
+  runtime.element('input[name="batchSaveMode"]:checked').value = "overwrite";
+  runtime.element("#applyNumbering").checked = true;
+  runtime.element("#applyNumberingDigits").value = "2";
+  runtime.element("#applyNumberingPlacement").value = "prefix";
+  await runtime.startApplyFromDialog({ preventDefault() {} });
+  assert.equal(prepare.mock.callCount(), 0, "global numbering rejects 100 images at two digits");
+  assert.equal(runtime.window.showDirectoryPicker.mock.callCount(), 0);
+  runtime.element("#applyNumberingPerDirectory").checked = true;
+  await runtime.startApplyFromDialog({ preventDefault() {} });
+  assert.equal(prepare.mock.callCount(), 1, "the server validates overflow by directory");
+  const { numbering } = prepare.mock.calls[0].arguments[0];
+  const groups = images.map(({ id }) => numbering.directoryGroups[id]);
+  assert.equal(numbering.perDirectory, true);
+  assert.equal(new Set(groups).size, 3);
+  assert.equal(groups[0], groups[1]);
+  assert.equal(groups[0], groups[2]);
+  assert.notEqual(groups[0], groups[5]);
+  assert.ok(same.mock.callCount() <= 3, "compare only distinct handles with matching names");
+  assert.equal(runtime.window.showDirectoryPicker.mock.callCount(), 1);
+  await runtime.startApplyFromDialog({ preventDefault() {} });
+  assert.equal(prepare.mock.callCount(), 2);
+  assert.equal(runtime.window.showDirectoryPicker.mock.callCount(), 1, "retry uses the resolved parents");
+  assert.equal(runtime.requests.some(({ path }) => path === "/api/save/render"), false);
+});
+
+nodeTest("numbered copies wait for the directory preference and omit browser groups", async (t) => {
+  const prepare = t.mock.fn(() => jsonResponse({ errorCode: "output_files_exist" }, 400));
+  const started = deferred(); const release = deferred();
+  const runtime = createRuntime({ prepare, saveSettings: (settings) => {
+    started.resolve(settings);
+    return release.promise;
+  } });
+  runtime.element("#applyNumbering").checked = true;
+  runtime.element("#applyNumberingDigits").value = "3";
+  runtime.element("#applyNumberingPlacement").value = "only";
+  runtime.element("#applyNumberingPerDirectory").checked = true;
+  runtime.element("#applyPreserveDirectoryStructure").checked = false;
+  const saving = runtime.startApplyFromDialog({ preventDefault() {} });
+  const settings = await started.promise;
+  assert.deepEqual(settings, { saving: { preserve_directory_structure: false } });
+  assert.equal(prepare.mock.callCount(), 0);
+  release.resolve(jsonResponse({ settings }));
+  await saving;
+  assert.deepEqual(prepare.mock.calls[0].arguments[0].numbering, { digits: 3, placement: "only", perDirectory: true });
+  runtime.element("#applyNumberingPerDirectory").checked = false;
+  await runtime.startApplyFromDialog({ preventDefault() {} });
+  assert.deepEqual(prepare.mock.calls[1].arguments[0].numbering, { digits: 3, placement: "only" });
+});
 
 nodeTest("preflight conflicts are deduplicated and sorted before copy rendering", async () => {
   const runtime = createRuntime({ commit: () => { throw new Error("must not commit"); } });

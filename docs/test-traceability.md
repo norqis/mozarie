@@ -1,5 +1,7 @@
 # 自動テストの対応
 
+SV-011.1 の `tests/gallery/test_catalog_reorder_e2e.cjs` はディレクトリ別連番の初期オフ、連番との有効状態の連動、保存準備失敗からの復帰を確認する。実Chromiumで同名の別フォルダー、同じフォルダーを再取得したハンドル、同一ハンドルを区別して送信する。さらに `test_browser_overwrite_restarts_numbering_per_actual_parent` は実HTTPで交互に並んだ画像を上書きし、両フォルダーに 01.png・02.png だけが残り、それぞれの画像バイト列が一致することを確認する。
+
 ED-025.1 の `test_editor_direct_observations_e2e.cjs` はモザイク・除外と両消しゴムで画像外のクリックを検証する。円が重なった画素だけが変わり、完全に外れた場合は履歴も変わらない。角、画像外からのドラッグ、取り消しとやり直し、左右反転した拡大比較表示でも画素を確認する。
 
 WS-099.3・WS-101.2 の `saving/test_renamed_source_recovery_e2e.cjs` は、起動時の保存ACKを実HTTP境界で保留し、その間に同じPJのJPG元画像を再読込しても元ファイル参照を失わないことを実IndexedDB・OPFSで確認する。遅れた初回一覧応答も、後から開いたPJとルートを上書きしない。通常の起動復旧と保存ACK・削除復旧は引き続き実行し、固定待機の延長で競合を隠さない。
@@ -439,3 +441,13 @@ WS-001・WS-002 のアプリ内セットアップは tests/test_runtime_profile_
 `tests/http/test_project_http_endpoints.py` の `test_delete_project_images_*` は、登録済み画像の限定、処理中の拒否、削除準備中の変更抑止、元画像の差し替え、ブラウザー側の削除完了確認、一部失敗後の再試行、応答消失時の再送を検証する。通常の削除で元画像が残ることは `tests/workspace/test_project_catalog_lifecycle.py` で確認する。
 
 WS-080 のプロジェクト削除は `tests/workspace/test_project_manager_details_e2e.cjs` で、「キャンセル」への初期フォーカス、画像データ削除の初期オフ、警告・確定文言の切替、キャンセル後の初期化を確認する。Chromium の一時ストレージ上で処理中の拒否、元画像変更時の中断、登録画像のみの削除、応答喪失時の同一トークン再試行、成功後の保存済み参照の解放を検証する。OS の権限ダイアログは対象外。
+
+## 出力フォルダーごとの連番（SV-011）
+
+`tests/test_data_integrity_catalog_contracts_e2e.cjs` は、別の親フォルダーを持つファイルを並列に取り込む際の読み込み元ID、同じ親の再利用、親が不明な画像の分離、失敗したファイルの仮登録解除、プロジェクト再開時の既存ID維持をChromiumとIndexedDBで確認する。
+
+`tests/test_browser_save_runtime.cjs` は、親フォルダーの選択をまとめて再試行でも再利用し、同じハンドルの比較を繰り返さないこと、コピーの保存先階層設定が反映されてから連番を要求することを確認する。`tests/gallery/test_catalog_reorder_e2e.cjs` は、チェックボックスの初期値と有効状態、同名フォルダーと同じ親を指す別ハンドルの区別をChromiumで確認する。
+
+`tests/gallery/test_catalog_order_and_numbering.py` の `test_directory_numbering_*` は、選択順にフォルダー単位で連番を振り、各フォルダーの最大件数で桁数を判定することを確認する。上書きは元画像の親フォルダーまたはブラウザーで判別したグループ、コピーは保存先の階層設定に従う。ループバックで保存名を取得し、コピーと上書き後の画像データを照合する。
+
+`test_legacy_shared_browser_source_rejects_collisions_before_writes_and_allows_swaps` は旧版の読み込み元が同一の画像について、選択内の重複と未復元を含む対象外の登録名との衝突を保存開始前に拒否し、選択画像間の名前交換は許可することを確認する。

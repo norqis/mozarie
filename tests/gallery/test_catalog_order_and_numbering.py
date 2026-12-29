@@ -29,6 +29,33 @@ class NumberedFilenameTests(unittest.TestCase):
                 self.assertEqual(error.exception.params["required"], digits + 1)
             self.assertEqual(error.exception.error_code, "numbering_limit" if digits == 5 else "numbering_overflow")
 
+    def test_directory_numbering_limits_use_largest_windows_parent(self):
+        records = [SimpleNamespace(image_id=str(i), relative_path=f"{parent}/a.png", edited_filename=None)
+                   for i, parent in enumerate(["Sub", "Other", "SUB", "other"] * 49)]
+        settings = {"digits": 2, "placement": "only", "perDirectory": True}
+        names = numbered_filenames(records, settings, copy_to_default=True)
+        self.assertEqual(list(names.values())[-4:], ["97.png", "97.png", "98.png", "98.png"])
+        for preserve, expected in [(True, 100), (False, 200)]:
+            with self.assertRaises(ClientError) as error:
+                numbered_filenames(records + records[:4], settings, copy_to_default=True, preserve=preserve)
+            self.assertEqual(error.exception.error_code, "numbering_overflow")
+            self.assertEqual(error.exception.params, {"count": expected, "digits": 2, "required": 3})
+
+    def test_directory_numbering_uses_browser_handles_and_native_paths_only_for_overwrite(self):
+        records = [SimpleNamespace(image_id=str(i), relative_path="same/image.png", edited_filename=None,
+                                   path=Path(parent) / "image.png", source_kind="session" if i < 3 else "filesystem")
+                   for i, parent in enumerate(["tmp1", "tmp2", "tmp3", "Alpha", "Beta", "ALPHA"])]
+        groups = {"0": 0, "1": 1, "2": 0, "3": 0, "4": 0, "5": 0}
+        settings = {"digits": 2, "placement": "suffix", "perDirectory": True, "directoryGroups": groups}
+        names = numbered_filenames(records, settings, "jpg")
+        self.assertEqual(list(names.values()), [f"image_{n:02}.jpg" for n in [1, 1, 2, 1, 1, 2]])
+        copies = numbered_filenames(records, settings, "jpg", copy_to_default=True)
+        self.assertEqual(list(copies.values()), [f"image_{n:02}.jpg" for n in range(1, 7)])
+        for invalid in [{"directoryGroups": {}}, {"directoryGroups": {"0": "path"}}, {"perDirectory": "true"}]:
+            with self.assertRaises(ClientError) as error:
+                numbered_filenames(records, {**settings, **invalid})
+            self.assertEqual(error.exception.error_code, "input_invalid")
+
     def test_positions_use_edited_basename_and_requested_format(self):
         records = [SimpleNamespace(image_id="b", relative_path="folder/original.png", edited_filename="edited.png"),
                    SimpleNamespace(image_id="a", relative_path="other/original.webp", edited_filename=None)]
@@ -100,6 +127,89 @@ class CatalogOrderAndSaveTests(unittest.TestCase):
                 self.assertIsNone(self.state.images[image_id].edited_filename)
             self.assertEqual(self.state.order, ids)
         self.assertEqual([self.state.images[image_id].relative_path for image_id in ids], ["01.png", "02.png", "03.png", "04.png"])
+
+    def test_directory_numbering_prepares_and_writes_in_selected_order(self):
+        nested = self.fixture.source / "nested"
+        nested.mkdir()
+        for name, color in [("left.png", "yellow"), ("right.png", "purple")]:
+            with Image.new("RGB", (4, 4), color) as image:
+                image.save(nested / name)
+        self.state.set_root(str(self.fixture.source))
+        by_name = {record.path.name: record for record in self.state.images.values()}
+        records = [by_name[name] for name in ["right.png", "2.png", "left.png", "1.png"]]
+        ids = [record.image_id for record in records]
+        originals = [record.path.read_bytes() for record in records]
+        for copy, preserve in [(True, True), (True, False), (False, False)]:
+            self.state.update_settings({"saving": {"preserve_directory_structure": preserve}})
+            suffix = "_copy" if copy and preserve else ""
+            status, response = self.fixture.request("/api/save/prepare", {
+                "imageIds": ids, "divisor": 100, "suffix": suffix, "copyToDefault": copy,
+                "numbering": {"digits": 2, "placement": "prefix", "perDirectory": True}})
+            self.assertEqual(status, 200, response)
+            entries = response["entries"]
+            sequence = [1, 2, 3, 4] if copy and not preserve else [1, 1, 2, 2]
+            self.assertEqual([entry["imageId"] for entry in entries], ids)
+            for entry, record, content, index in zip(entries, records, originals, sequence):
+                filename = f"{index:02}_{record.path.stem}{suffix}.png"
+                self.assertEqual(entry["outputFilename"], filename)
+                folder = self.fixture.output if copy else record.path.parent
+                if copy and preserve:
+                    folder /= Path(record.relative_path).parent
+                options = dict(copy_to_default=copy, suffix=suffix, output_filename=filename,
+                               output_format="original", keep_metadata=True)
+                token = str(uuid.uuid4())
+                self.state.reserve_browser_save(record.image_id, entry["candidateRevision"], token, **options)
+                self.state.render_browser_save(record.image_id, entry["candidateRevision"], 100, None,
+                                               client_save_token=token, stream_image=False, **options)
+                self.state.commit_browser_save(record.image_id, entry["candidateRevision"], token, "keep" if copy else "overwrite")
+                self.assertEqual((folder / filename).read_bytes(), content)
+
+    def test_legacy_shared_browser_source_rejects_collisions_before_writes_and_allows_swaps(self):
+        ids = []
+        for name in ["01.png", "02.png", "other.png"]:
+            staged = self.fixture.root / name
+            with Image.new("RGB", (4, 4), "green") as image:
+                image.save(staged)
+            _, imported = self.state.import_image_file_for_api(
+                staged, name=name, relative_path=name, client_key=name, source_identity="legacy", intent="add")
+            ids.append(imported[0]["imageId"])
+        originals = {image_id: self.state.images[image_id].path.read_bytes() for image_id in ids}
+
+        def prepare(selected, groups):
+            return self.fixture.request("/api/save/prepare", {
+                "imageIds": selected, "divisor": 100, "suffix": "", "copyToDefault": False,
+                "numbering": {"digits": 2, "placement": "only", "perDirectory": True,
+                              "directoryGroups": dict(zip(selected, groups))}})
+
+        # Two selected parents both need 01.png, or an unselected record already owns it.
+        for selected, groups in [(ids[:2], [0, 1]), (ids[2:], [0])]:
+            status, response = prepare(selected, groups)
+            self.assertEqual(status, 400, response)
+            self.assertEqual(response["error_code"], "browser_numbering_source_conflict")
+            self.assertFalse(self.state.browser_save_tokens)
+            self.assertEqual({image_id: self.state.images[image_id].path.read_bytes() for image_id in ids}, originals)
+
+        status, response = prepare([ids[1], ids[0]], [0, 0])
+        self.assertEqual(status, 200, response)
+        self.assertEqual([row["outputFilename"] for row in response["entries"]], ["01.png", "02.png"])
+        self.assertTrue(all(row["batchOverwrite"] for row in response["entries"]))
+
+        # Only the selected image is restored. The project still owns the other names.
+        stamp = self.state.images[ids[2]].mtime_ns
+        self.state.name_current_project("Legacy browser source")
+        project_id = self.state.catalog_id
+        self.state.close_project()
+        self.state.open_project(project_id)
+        staged = self.fixture.root / "other.png"
+        staged.write_bytes(originals[ids[2]])
+        self.state.import_image_file_for_api(
+            staged, name="other.png", relative_path="other.png", client_key="restored",
+            source_identity="legacy", intent="restore", mtime_ns=stamp)
+        self.assertNotIn(ids[0], self.state.images)
+        status, response = prepare(ids[2:], [0])
+        self.assertEqual(status, 400, response)
+        self.assertEqual(response["error_code"], "browser_numbering_source_conflict")
+        self.assertFalse(self.state.browser_save_tokens)
 
     def test_prepare_rejects_destination_conflicts_before_a_save_token_exists(self):
         ids = list(self.state.order)
@@ -188,6 +298,17 @@ class CatalogOrderAndSaveTests(unittest.TestCase):
                 client_save_token=token, output_filename="02.png")
         self.assertFalse(list(self.fixture.output.glob("*.png")))
 
+    def run_numbering_browser(self, *args):
+        result = subprocess.run(
+            ["node", str(Path(__file__).with_name("catalog_numbered_save_live_browser.cjs")), self.fixture.origin, *args],
+            cwd=Path(__file__).resolve().parents[2], env={**os.environ, "PYTHONUTF8": "1"},
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, f"{result.stdout}\n{result.stderr}")
+
+    def test_browser_overwrite_restarts_numbering_per_actual_parent(self):
+        self.run_numbering_browser("browser-directories")
+
     def test_live_reorder_and_numbering_copy_and_overwrite_use_the_applied_order(self):
         self.state.name_current_project("Numbered browser project")
         project_id = self.state.catalog_id
@@ -195,12 +316,7 @@ class CatalogOrderAndSaveTests(unittest.TestCase):
                   for image_id in self.state.order]
         for image_id in [self.state.order[1], self.state.order[3]]:
             self.state.set_image_flags(image_id, {"reviewed": True})
-        result = subprocess.run(
-            ["node", str(Path(__file__).with_name("catalog_numbered_save_live_browser.cjs")), self.fixture.origin],
-            cwd=Path(__file__).resolve().parents[2], env={**os.environ, "PYTHONUTF8": "1"},
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
-        )
-        self.assertEqual(result.returncode, 0, f"{result.stdout}\n{result.stderr}")
+        self.run_numbering_browser()
         ordered = before[1:] + before[:1]
         for index, (name, data) in enumerate(ordered, 1):
             number = str(index).zfill(2)
