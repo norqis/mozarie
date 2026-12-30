@@ -26,7 +26,7 @@ from mozarie.state import StudioState
 class ProjectCatalogCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self._temporary.name)
+        self.root = Path(self._temporary.name).resolve()
         self.app_dir = self.root / "app"
         prepare_test_app_config(self.app_dir)
         self.cache_dir = self.root / "cache"
