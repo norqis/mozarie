@@ -71,8 +71,39 @@ async function applyCatalogReorder() {
   if (!mode || mode.pending) return;
   stopReorderDrag(); mode.pending = true; syncReorderControls();
   try {
+    await submitCatalogOrder({ imageIds: mode.ids, expectedProjectId: mode.projectId, expectedCatalogGeneration: mode.generation });
+  } finally {
+    mode.pending = false; syncReorderControls(); updateActionButtons();
+  }
+}
+
+async function sortGallery(sortBy) {
+  $("#gallerySortMenu").hidePopover();
+  if ($("#gallerySortButton").disabled) return;
+  state.catalogMutation = true; updateActionButtons();
+  try {
+    await flushAllImageMutations();
+    await flushAllWorkspaceMutations();
+    const order = catalogExpectation();
+    if (sortBy === "added") order.sortBy = "added";
+    else {
+      const collator = new Intl.Collator(document.documentElement.lang, { numeric: true });
+      order.imageIds = state.images.map(image => ({ id: image.id, name: imageDisplayPath(image).split(/[\\/]/).pop() }))
+        .sort((a, b) => collator.compare(a.name, b.name)).map(image => image.id);
+    }
+    await submitCatalogOrder(order);
+    scrollCatalogImage("gallery", state.currentId);
+  } catch (error) {
+    showUserError(error);
+  } finally {
+    state.catalogMutation = false; updateActionButtons();
+  }
+}
+
+async function submitCatalogOrder(order) {
+  try {
     const data = await api("/api/catalog/reorder", { method: "POST", resyncOnStale: false,
-      body: JSON.stringify({ imageIds: mode.ids, expectedProjectId: mode.projectId, expectedCatalogGeneration: mode.generation }) });
+      body: JSON.stringify(order) });
     catalogResponse(data); state.images = data.images;
     state.reorder = null; renderCatalogViews(); updateNavigationControls();
   } catch (error) {
@@ -82,8 +113,6 @@ async function applyCatalogReorder() {
       renderCatalogViews();
     }
     showUserError(error);
-  } finally {
-    mode.pending = false; syncReorderControls(); updateActionButtons();
   }
 }
 
@@ -160,6 +189,9 @@ function previewReorderDrag(drag) {
 }
 
 function initCatalogReorder() {
+  for (const button of document.querySelectorAll("[data-gallery-sort]")) {
+    button.addEventListener("click", () => { void sortGallery(button.dataset.gallerySort); });
+  }
   $("#reorderImagesButton").addEventListener("click", () => { void startCatalogReorder().catch(showUserError); });
   $("#reorderCancel").addEventListener("click", cancelCatalogReorder);
   $("#reorderApply").addEventListener("click", applyCatalogReorder);

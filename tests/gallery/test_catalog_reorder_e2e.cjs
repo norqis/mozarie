@@ -3,6 +3,81 @@ const { test } = require("node:test");
 const { chromium } = require("playwright");
 const { startFixtureServer, closeServer } = require("../test_import_picker_e2e.cjs");
 
+test("gallery sorts by edited numeric filename or addition order without losing filters and selection", async () => {
+  const fixture = await startFixtureServer();
+  const records = [
+    ["ten", "a/page10.png"], ["first", "z/page99.png", "page2.png"],
+    ["second", "b/page2.png"], ["cover", "d/cover.png"],
+  ].map(([id, relativePath, editedFilename]) => ({ id, relativePath, editedFilename, sourceKind: "filesystem",
+    width: 1, height: 1, candidateCount: 0, reviewed: id !== "second" }));
+  fixture.setCatalog(records);
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const requests = [];
+    await page.route("**/api/catalog/reorder", async (route) => {
+      const payload = route.request().postDataJSON();
+      requests.push(payload);
+      const images = payload.sortBy === "added" ? records : payload.imageIds.map(id => records.find(image => image.id === id));
+      fixture.setCatalog(images);
+      await route.fulfill({ json: await (await context.request.get(fixture.url + "/api/images")).json() });
+    });
+    await page.goto(fixture.url, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => appStartup);
+    const button = page.locator("#gallerySortButton");
+    const overviewButton = await page.locator("#overviewButton").boundingBox();
+    const sortButton = await button.boundingBox();
+    assert.ok(sortButton.x >= overviewButton.x + overviewButton.width && Math.abs(sortButton.y - overviewButton.y) < 2);
+    for (const flag of ["projectReadOnly", "saving"]) {
+      await page.evaluate(key => { state[key] = true; updateActionButtons(); }, flag);
+      assert.equal(await button.isDisabled(), true, flag);
+      await page.evaluate(key => { state[key] = false; updateActionButtons(); }, flag);
+    }
+    await page.locator('.gallery-item[data-id="ten"]').click();
+    await page.waitForFunction(() => state.currentId === "ten" && !currentImageActionPending());
+    await page.locator("#galleryFilterButton").click();
+    await page.locator('[data-gallery-filter="reviewed"]').check();
+    await page.keyboard.press("Escape");
+    await page.locator("#overviewButton").click();
+    await page.locator("#reorderImagesButton").click();
+    await page.locator("#reorderCancel").waitFor();
+    assert.equal(await button.isDisabled(), true);
+    await page.locator("#reorderCancel").click();
+    await page.locator("#overviewQuery").fill("page");
+    await page.locator("#closeOverviewButton").click();
+    const ids = selector => page.locator(selector).evaluateAll(nodes => nodes.map(node => node.dataset.id));
+    for (const [option, gallery, overview] of [
+      ["#gallerySortName", ["cover", "first", "ten"], ["first", "second", "ten"]],
+      ["#gallerySortAdded", ["ten", "first", "cover"], ["ten", "first", "second"]],
+    ]) {
+      await button.click();
+      await page.locator(option).click();
+      await page.waitForFunction(id => document.querySelector(".gallery-item")?.dataset.id === id, gallery[0]);
+      assert.deepEqual(await ids(".gallery-item"), gallery);
+      assert.deepEqual(await ids(".gallery-item.current"), ["ten"]);
+      await page.locator("#overviewButton").click();
+      assert.deepEqual(await ids(".overview-item"), overview);
+      assert.equal(await page.locator("#overviewQuery").inputValue(), "page");
+      await page.locator("#closeOverviewButton").click();
+    }
+    assert.deepEqual(requests[0].imageIds, ["cover", "first", "second", "ten"]);
+    assert.equal(requests[1].sortBy, "added");
+    assert.equal(requests.length, 2);
+    await page.route("**/api/catalog/reorder", route => route.fulfill({ status: 500, json: { error_code: "internal_error" } }));
+    await button.click();
+    await page.locator("#gallerySortName").click();
+    await page.locator("#errorDialog").waitFor();
+    await page.locator("#errorDialogClose").click();
+    assert.equal(await button.isEnabled(), true);
+    assert.deepEqual(await ids(".gallery-item"), ["ten", "first", "cover"]);
+    await page.locator("#saveAllButton").click();
+    await page.locator("#applyNumbering").check();
+    assert.deepEqual(await page.evaluate(() => state.applyTargetIds), records.map(image => image.id));
+  } finally { await context.close(); await browser.close(); await closeServer(fixture.server); }
+});
+
 test("numbering digits follow loaded image count while modal edits stay independent of filters", { timeout: 60000 }, async () => {
   const fixture = await startFixtureServer();
   const catalog = (count) => Array.from({ length: count }, (_, index) => ({

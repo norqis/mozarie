@@ -63,9 +63,7 @@ class ImportLookupCostTests(unittest.TestCase):
                     finally:
                         tracemalloc.stop()
                     costs[count] = (path_reads, peak)
-                    self.assertEqual(len(state.order), count + 1)
-                    self.assertIn(added, state.order)
-                    self.assertEqual([state.images[key].relative_path for key in state.order], sorted((record.relative_path for record in state.images.values()), key=str.lower))
+                    self.assertEqual(state.order, [first, *(record.image_id for record in seeded), added])
                 finally:
                     state.shutdown()
         self.assertLessEqual(costs[10000][0], costs[100][0] + 20)
@@ -85,7 +83,7 @@ class ImportLookupCostTests(unittest.TestCase):
                     files.append({"stagedPath": staged, "name": name, "relativePath": name, "clientKey": name})
                 _images, imported = state._import_images(files, source_identity="third", source_kind="browser-directory", intent="add")
                 ids = {row["clientKey"]: row["imageId"] for row in imported}
-                self.assertEqual(state.order, [ids["a.png"], first, second, ids["SaMe.png"], ids["Same.png"]])
+                self.assertEqual(state.order, [first, second, ids["SaMe.png"], ids["Same.png"], ids["a.png"]])
             finally:
                 state.shutdown()
 

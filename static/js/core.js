@@ -943,6 +943,7 @@ function updateActionButtons() {
   $("#applyStartButton").disabled = busyLocked || mutationLocked || catalogStaging || mutatingCandidates || state.applyTargetIds.length === 0
     || Boolean(applyRestrictionMessage()) || (selectedSaveMode() === "copy" && !state.settings?.saving?.default_output_directory);
   $("#overviewButton").disabled = busyLocked || state.images.length === 0;
+  $("#gallerySortButton").disabled = filterLocked || mutationLocked || switchingImages || state.images.length < 2;
   const visibleImages = galleryFilteredImages();
   const visibleIndex = visibleImages.findIndex((image) => image.id === state.currentId);
   $("#previousImageButton").disabled = busyLocked || switchingImages || visibleImages.length === 0 || visibleIndex === 0;

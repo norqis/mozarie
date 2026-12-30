@@ -1164,7 +1164,7 @@ class MosaicHandler(BaseHTTPRequestHandler):
                                                    lambda: STATE.add_boundary_candidate(image_id, payload)))
             elif path == "/api/catalog/reorder":
                 self._json(self._catalog_mutation(expected_project_id, expected_catalog_generation,
-                    lambda: STATE.reorder_catalog(payload.get("imageIds"))))
+                    lambda: STATE.reorder_catalog(payload.get("imageIds"), sort_by=payload.get("sortBy"))))
             elif path == "/api/save/prepare":
                 conflicts = [] if _read_bool(payload.get("collectConflicts", False), "同名ファイルの列挙") else None
                 entries = self._catalog_mutation(expected_project_id, expected_catalog_generation, lambda: STATE.prepare_browser_save(

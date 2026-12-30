@@ -2,6 +2,7 @@
 // Dynamic template controls deliberately use data-* selectors and are exercised
 // by the candidate, gallery, overview, model, and context-menu E2E cases.
 const ids = `
+gallerySortButton gallerySortName gallerySortAdded
 updateToastClose
 overviewSmallerButton overviewLargerButton
 mosaicAreaBucketTool mosaicEncloseTool excludeAreaBucketTool excludeEncloseTool areaReplaceExisting
@@ -55,6 +56,10 @@ const OVERVIEW_SIZE_TEST = "node:tests/gallery/test_overview_size_e2e.cjs::overv
 const AREA_FILL_CONTROLS_TEST = "node:tests/editor/test_area_fill_e2e.cjs::area tools expose distinct controls persist replacement and preserve color fills";
 const FIRST_IMPORT_PROJECT_TEST = "node:tests/projects/test_first_import_project_prompt_e2e.cjs::first path import offers project creation and preserves the imported workspace through retry and reload";
 const exemptions = {
+  ...Object.fromEntries(["gallerySortButton", "gallerySortName", "gallerySortAdded"].map(id => [id, {
+    reason: "dedicated browser scenario observes both sorted lists and the reorder request",
+    testIds: ["node:tests/gallery/test_catalog_reorder_e2e.cjs::gallery sorts by edited numeric filename or addition order without losing filters and selection"],
+  }])),
   mosaicAreaBucketTool: { reason: "covered by area tool selection and replacement preference browser interactions", testIds: [AREA_FILL_CONTROLS_TEST] },
   mosaicEncloseTool: { reason: "covered by area tool selection and replacement preference browser interactions", testIds: [AREA_FILL_CONTROLS_TEST] },
   excludeAreaBucketTool: { reason: "covered by area tool selection and replacement preference browser interactions", testIds: [AREA_FILL_CONTROLS_TEST] },
@@ -136,6 +141,8 @@ function interactionFor(id) {
     resultKind = "dom"; scenario = "candidate";
   } else if (/^(save|apply|deleteOriginal|chooseOutputDirectoryButton|singleSave)/.test(id)) {
     resultKind = "api"; scenario = "save";
+  } else if (/^gallerySort/.test(id)) {
+    resultKind = id === "gallerySortButton" ? "dom" : "api"; scenario = "gallery";
   } else if (/^renameImage/.test(id)) {
     resultKind = /^(renameImageFilename|renameImageRestoreOriginal)$/.test(id) ? "value" : (id === "renameImageConfirm" ? "api" : "dialog"); scenario = "gallery";
   } else if (/^(settings|modelDownload|modelHelp)/.test(id)) {

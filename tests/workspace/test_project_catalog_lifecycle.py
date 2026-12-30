@@ -874,29 +874,50 @@ class ProjectCatalogCoverageTests(unittest.TestCase):
         undone = reopened.restore_project_history(image_id, "undo"); self.assertTrue(undone["canRedo"])
         redone = reopened.restore_project_history(image_id, "redo"); self.assertTrue(redone["canUndo"])
 
-    def test_unnamed_workspace_switch_publishes_atomically_and_rolls_back_failed_replacement(self) -> None:
+    def test_unnamed_folder_append_preserves_edits_and_rolls_back_failed_import(self) -> None:
         first_root = self.root / "unnamed-a"; second_root = self.root / "unnamed-b"; broken_root = self.root / "unnamed-broken"
-        self.image(first_root, "a.png"); self.image(second_root, "b.png"); broken_root.mkdir(); (broken_root / "broken.png").write_bytes(b"broken")
+        self.image(first_root, "z.png"); self.image(second_root, "b.png"); broken_root.mkdir(); (broken_root / "broken.png").write_bytes(b"broken")
         state = self.state(); first_id = state.set_root(str(first_root))[0]["id"]; first_workspace = state.workspace_id
         self.commit_candidates(state, first_id, [self.candidate(state, first_id, "a-candidate")])
         state.save_manual_workspace(first_id, {"add": "data:image/png;base64," + base64.b64encode(self.png(pixel=(2, 2))).decode("ascii"), "exclusion": "", "exclusionErase": "", "removedCandidateIds": [], "candidateRevision": state._candidate_revision(first_id), "hasEffectiveMask": True})
         before = state.catalog_snapshot(); before_history = state.project_history_status(first_id)
-        with self.assertRaises(ClientError): state.set_root(str(broken_root))
-        self.assertEqual(state.workspace_id, first_workspace); self.assertEqual(state.catalog_snapshot(), before); self.assertEqual(state.project_history_status(first_id), before_history)
-        self.assertEqual(state.workspace_store.active_projectless_catalog(), first_workspace)
+        before_mask = state.manual_workspace(first_id)["add"]
+        sources = state.workspace_store.project_sources(first_workspace)
 
-        with patch.object(state.workspace_store, "activate_projectless_catalog", side_effect=sqlite3.OperationalError("publish failed")):
-            with self.assertRaises(sqlite3.OperationalError): state.set_root(str(second_root))
-        self.assertEqual(state.workspace_id, first_workspace); self.assertEqual(state.catalog_snapshot(), before)
-        self.assertEqual([item.candidate_id for item in state.candidates[first_id]], ["a-candidate"]); self.assertEqual(state.project_history_status(first_id), before_history)
-        self.assertEqual(state.workspace_store.active_projectless_catalog(), first_workspace)
-        self.assertEqual(len(state.workspace_store.projects()), 0, "failed unnamed publication leaves no user-visible or orphan named project")
-        switched = state.set_root(str(second_root)); second_workspace = state.workspace_id
-        self.assertNotEqual(second_workspace, first_workspace); self.assertEqual([item["relativePath"] for item in switched], ["b.png"])
-        self.assertEqual(state.workspace_store.active_projectless_catalog(), second_workspace)
-        self.assertIsNone(state.workspace_store.project(first_workspace or ""), "successful publication discards the previous unnamed workspace")
-        restarted = self.state(); self.assertEqual(restarted.workspace_id, second_workspace)
-        self.assertEqual([item["relativePath"] for item in restarted.set_root(str(second_root))], ["b.png"])
+        def assert_original_edits(current):
+            self.assertEqual(current.workspace_id, first_workspace)
+            self.assertEqual(current.workspace_store.active_projectless_catalog(), first_workspace)
+            self.assertEqual([item.candidate_id for item in current.candidates[first_id]], ["a-candidate"])
+            self.assertEqual(current.project_history_status(first_id), before_history)
+            self.assertEqual(current.manual_workspace(first_id)["add"], before_mask)
+            self.assertEqual(current.projects(), [])
+
+        with self.assertRaises(ClientError):
+            state.set_root(str(broken_root))
+        assert_original_edits(state)
+        self.assertEqual(state.catalog_snapshot(), before)
+        self.assertEqual(state.workspace_store.project_sources(first_workspace), sources)
+
+        with state.workspace_store._connect() as db:
+            db.execute("""CREATE TRIGGER reject_append BEFORE INSERT ON images
+                          BEGIN SELECT RAISE(ABORT, 'append failed'); END""")
+            try:
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "append failed"):
+                    state.set_root(str(second_root))
+            finally:
+                db.execute("DROP TRIGGER reject_append")
+        assert_original_edits(state)
+        self.assertEqual(state.catalog_snapshot(), before)
+        self.assertEqual(state.workspace_store.project_sources(first_workspace), sources)
+        appended = state.set_root(str(second_root))
+        self.assertEqual([item["relativePath"] for item in appended], ["z.png", "b.png"])
+        assert_original_edits(state)
+        state.shutdown(); self.states.remove(state)
+        restarted = self.state()
+        self.assertEqual([item["id"] for item in restarted.set_root(str(first_root))], [first_id])
+        restored = restarted.set_root(str(second_root))
+        self.assertEqual([item["id"] for item in restored], [item["id"] for item in appended])
+        assert_original_edits(restarted)
 
     def test_delete_project_handles_current_read_only_noncurrent_and_thumbnail_failure(self) -> None:
         first_root = self.root / "first-project"; second_root = self.root / "second-project"

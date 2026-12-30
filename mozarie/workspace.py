@@ -486,7 +486,7 @@ class WorkspaceStore:
         self, catalog_id: str, source_id: str, created_ids: list[str], *, delete_source: bool,
         transform_rollback: list[tuple[str, int, int, int]] | None = None,
     ) -> None:
-        """Undo one failed browser import, including its source-transform reset."""
+        """Undo one failed import, including its source-transform reset."""
         unique_ids = list(dict.fromkeys(created_ids))
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -901,10 +901,21 @@ class WorkspaceStore:
 
         return self.reconcile_images(catalog_id, records, source_id=source_id, before_reconcile=update_root)
 
-    def catalog_order(self, catalog_id: str) -> list[str]:
+    def catalog_order(self, catalog_id: str, *, added: bool = False) -> list[str]:
         with self._connect() as db:
+            # Imports insert new rows; renames and source reconciliation update them in place.
+            remaining = dict.fromkeys(row["image_id"] for row in db.execute(
+                "SELECT image_id FROM images WHERE catalog_id=? ORDER BY rowid", (catalog_id,)))
+            if added:
+                return list(remaining)
             row = db.execute("SELECT value FROM meta WHERE key=?", (f"catalog_order:{catalog_id}",)).fetchone()
-        return json.loads(row["value"]) if row else []
+        ordered = []
+        if row:
+            for image_id in json.loads(row["value"]):
+                if image_id in remaining:
+                    ordered.append(image_id)
+                    del remaining[image_id]
+        return ordered + list(remaining)
 
     def set_catalog_order(self, catalog_id: str, image_ids: list[str]) -> None:
         with self._lock, self._connect() as db:

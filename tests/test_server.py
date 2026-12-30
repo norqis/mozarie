@@ -6000,7 +6000,7 @@ class MozarieTests(unittest.TestCase):
             self.assertTrue(imported.is_set())
             self.assertEqual(
                 [image["relativePath"] for image in state.list_images()],
-                ["imported.png", "source.png"],
+                ["source.png", "imported.png"],
             )
     def test_concurrent_same_name_import_rejects_stale_catalog_without_orphans(self):
         with tempfile.TemporaryDirectory() as directory:

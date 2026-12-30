@@ -1204,7 +1204,7 @@ function bindEvents() {
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
   };
-  const filterMenus = [["#galleryFilterMenu", "#galleryFilterButton"], ["#overviewFilterMenu", "#overviewFilterButton"]];
+  const filterMenus = [["#galleryFilterMenu", "#galleryFilterButton"], ["#overviewFilterMenu", "#overviewFilterButton"], ["#gallerySortMenu", "#gallerySortButton"]];
   for (const [menuId, buttonId] of [["#batchMoreMenu", "#batchMoreButton"], ["#selectionActionsMenu", "#selectionActionsButton"], ...filterMenus]) {
     const menu = $(menuId); const button = $(buttonId);
     menu.addEventListener("toggle", () => {

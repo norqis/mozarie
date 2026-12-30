@@ -81,6 +81,64 @@ class CatalogOrderAndSaveTests(unittest.TestCase):
         self.state.set_root(str(self.fixture.source))
         self.fixture.output.mkdir()
 
+    def test_native_additions_append_and_added_sort_survives_reopen_and_removal(self):
+        self.state.name_current_project("Append native folders")
+        project_id = self.state.catalog_id
+        first = list(self.state.order)
+        earlier = self.fixture.root / "a-folder"
+        earlier.mkdir()
+        for name in ("!b.png", "!a.png"):
+            with Image.new("RGB", (4, 4), "red") as image:
+                image.save(earlier / name)
+        images = self.state.set_root(str(earlier))
+        self.assertEqual([item["id"] for item in images[:-2]], first)
+        self.assertEqual([item["relativePath"] for item in images[-2:]], ["!a.png", "!b.png"])
+        added = [item["id"] for item in images]
+        manual = list(reversed(added))
+        self.state.reorder_catalog(manual)
+        self.state.close_project()
+        self.state.open_project(project_id)
+        self.assertEqual(self.state.order, manual)
+        with Image.new("RGB", (4, 4), "blue") as image:
+            image.save(self.fixture.source / "!0.png")
+        refreshed = self.state.set_root(str(self.fixture.source))
+        self.assertEqual([item["id"] for item in refreshed[:-1]], manual)
+        self.assertEqual(refreshed[-1]["relativePath"], "!0.png")
+        added.append(refreshed[-1]["id"])
+        removed = added.pop(1)
+        self.state.remove_images_from_catalog([removed])
+        self.state.close_project()
+        self.state.open_project(project_id)
+        self.assertEqual(self.state.order, [item for item in manual if item != removed] + [added[-1]])
+        status, response = self.fixture.request("/api/catalog/reorder", {"sortBy": "added"})
+        self.assertEqual(status, 200, response)
+        self.assertEqual([item["id"] for item in response["images"]], added)
+        self.state.close_project()
+        self.state.open_project(project_id)
+        self.assertEqual(self.state.order, added)
+
+    def test_uploaded_files_append_and_restore_added_order_for_numbering(self):
+        added = list(self.state.order)
+        for filename in ("z-last.png", "!first.png"):
+            staged = self.fixture.root / filename
+            with Image.new("RGB", (8, 8), "blue") as image:
+                image.save(staged)
+            images, imported = self.state.import_image_file_for_api(
+                staged, name=filename, relative_path=filename, client_key=str(uuid.uuid4()), intent="add")
+            added.append(imported[0]["imageId"])
+            self.assertEqual([item["id"] for item in images], added)
+        self.state.reorder_catalog(list(reversed(added)))
+        status, response = self.fixture.request("/api/catalog/reorder", {"sortBy": "added"})
+        self.assertEqual(status, 200, response)
+        ordered = [item["id"] for item in response["images"]]
+        self.assertEqual(ordered, added)
+        status, plan = self.fixture.request("/api/save/prepare", {
+            "imageIds": ordered, "divisor": 100, "suffix": "", "copyToDefault": True,
+            "numbering": {"digits": 2, "placement": "only"}})
+        self.assertEqual(status, 200, plan)
+        self.assertEqual([(entry["imageId"], entry["outputFilename"]) for entry in plan["entries"]],
+                         [(image_id, f"{index:02}.png") for index, image_id in enumerate(added, 1)])
+
     def test_reorder_persists_across_project_reopen_and_rejects_stale_membership(self):
         before = list(self.state.order)
         desired = list(reversed(before))

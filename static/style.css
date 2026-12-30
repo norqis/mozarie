@@ -38,7 +38,16 @@ h2 { margin: 0 0 2px; font-size: 14px; } .muted { color: #98a2ad; font-size: 12p
 #batchMoreMenu { position-anchor: --batch-menu; inset: auto; left: anchor(left); top: anchor(bottom); margin-top: 5px; }
 #selectionActionsButton { anchor-name: --selection-actions-menu; }
 #selectionActionsMenu { position-anchor: --selection-actions-menu; inset: auto; right: anchor(right); left: auto; top: anchor(bottom); width: 140px; min-width: 0; max-width: calc(100vw - 16px); margin-top: 5px; overflow-wrap: anywhere; }
-.gallery-tabs { display: flex; gap: 6px; align-items: center; padding: 7px 8px; border-bottom: 1px solid #3b424a; }
+#galleryPaneContent { container-type: inline-size; }
+.gallery-tabs { display: grid; grid-template-columns: auto 1fr 30px; gap: 4px; padding: 7px 6px; border-bottom: 1px solid #3b424a; }
+.gallery-tabs > button { padding-inline: 4px; font-size: 12px; }
+#gallerySortButton { display: grid; place-items: center; }
+#gallerySortMenu { inset: auto; width: max-content; padding: 5px; }
+#gallerySortMenu button { text-align: left; }
+@container (width < 205px) {
+  .gallery-tabs { grid-template-columns: 1fr 30px; }
+  #galleryFilterButton { grid-column: 1 / -1; }
+}
 .filter-menu-button[aria-expanded="true"] { border-color: #72cdb3; background: #29483f; }
 .filter-popover { position: fixed; z-index: 25; display: none; width: min(220px, calc(100vw - 16px)); max-height: min(340px, calc(100vh - 16px)); margin: 0; padding: 8px; overflow: auto; border: 1px solid #4a535d; border-radius: 5px; background: #20252b; box-shadow: 0 8px 22px #0009; color: #e7eaed; }
 .filter-popover:popover-open { display: grid; gap: 6px; }
