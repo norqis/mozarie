@@ -664,11 +664,11 @@ async function loadWorkspaceDraft(imageId) {
   return { draft, manualRevision: Number(data.manualRevision || 0) };
 }
 
-function scheduleManualWorkspaceSave() {
+function scheduleManualWorkspaceSave(effectiveMask = null) {
   const imageId = state.currentId;
   if (!imageId) return Promise.resolve();
   // Capture each completed stroke before a later stroke can change the canvas.
-  if (hasDurableHistory()) return saveDraft().catch(showUserError);
+  if (hasDurableHistory()) return saveDraft(null, effectiveMask).catch(showUserError);
   const previous = state.draftSaveChains.get(imageId) || Promise.resolve();
   const next = previous.then(() => new Promise((resolve, reject) => setTimeout(() => {
     try { void saveDraft().catch(showUserError); resolve(); } catch (error) { reject(error); }

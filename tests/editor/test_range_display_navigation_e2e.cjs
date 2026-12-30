@@ -3,6 +3,19 @@ const { test } = require("node:test");
 const { chromium } = require("playwright");
 const { startFixtureServer, closeServer } = require("../test_import_picker_e2e.cjs");
 
+// Control only the external clock; keep the actual drawing and timer lifecycle.
+function controlRangeClock() {
+  const start = window.setInterval.bind(window), stop = window.clearInterval.bind(window);
+  const timers = new Map(); let sequence = 0;
+  window.setInterval = (callback, delay, ...args) => {
+    if (delay !== 200) return start(callback, delay, ...args);
+    const id = `blink-${++sequence}`; timers.set(id, () => callback(...args)); return id;
+  };
+  window.clearInterval = (id) => { if (!timers.delete(id)) stop(id); };
+  window.tickRangeDisplay = () => [...timers.values()].forEach((tick) => tick());
+  window.rangeTimerCount = () => timers.size;
+}
+
 test("bulk range display follows image navigation without carrying image-specific selections", { timeout: 60000 }, async () => {
   const fixture = await startFixtureServer();
   const browser = await chromium.launch({ headless: true });
@@ -12,18 +25,7 @@ test("bulk range display follows image navigation without carrying image-specifi
   const mask = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP8zwACTGCSAQANHQEDgslx/wAAAABJRU5ErkJggg==";
   try {
     const page = await context.newPage();
-    // Control only the external clock; keep the actual drawing and timer lifecycle.
-    await page.addInitScript(() => {
-      const start = window.setInterval.bind(window), stop = window.clearInterval.bind(window);
-      const timers = new Map(); let sequence = 0;
-      window.setInterval = (callback, delay, ...args) => {
-        if (delay !== 200) return start(callback, delay, ...args);
-        const id = `blink-${++sequence}`; timers.set(id, () => callback(...args)); return id;
-      };
-      window.clearInterval = (id) => { if (!timers.delete(id)) stop(id); };
-      window.tickRangeDisplay = () => [...timers.values()].forEach((tick) => tick());
-      window.rangeTimerCount = () => timers.size;
-    });
+    await page.addInitScript(controlRangeClock);
     await page.route("**/api/candidates/*", async (route) => {
       const id = new URL(route.request().url()).pathname.split("/").at(-1);
       const candidates = id === "empty" ? [] : ["apply", "exclude"].map((role) => ({
@@ -194,13 +196,7 @@ test("bulk range modes survive individual off disable deletion and role deletion
         const page = await context.newPage(); const errors = [];
         page.on("pageerror", error => errors.push(error.message));
         if (process.env.MOZARIE_JS_COVERAGE === "1") await page.coverage.startJSCoverage({ resetOnNavigation: false });
-        await page.addInitScript(() => {
-          const start = window.setInterval.bind(window), stop = window.clearInterval.bind(window);
-          const timers = new Map(); let sequence = 0;
-          window.setInterval = (callback, delay, ...args) => { if (delay !== 200) return start(callback, delay, ...args); const id = `range-${++sequence}`; timers.set(id, () => callback(...args)); return id; };
-          window.clearInterval = id => { if (!timers.delete(id)) stop(id); };
-          window.tickRangeDisplay = () => [...timers.values()].forEach(tick => tick()); window.rangeTimerCount = () => timers.size;
-        });
+        await page.addInitScript(controlRangeClock);
         const assets = await page.evaluate(() => {
           const canvas = document.createElement("canvas"); canvas.width = 80; canvas.height = 60; const c = canvas.getContext("2d");
           c.fillStyle = "#fff"; c.fillRect(0, 0, 80, 60); const source = canvas.toDataURL().split(",")[1];
@@ -269,4 +265,102 @@ test("bulk range modes survive individual off disable deletion and role deletion
       } finally { await context.close(); }
     }
   } finally { await browser.close(); await closeServer(fixture.server); }
+});
+
+test("range blink pixels preserve overlap, effective masks, transforms and manual edits across images", { timeout: 60000 }, async () => {
+  const fixture = await startFixtureServer();
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/api/workspace/manual/*", route => route.request().method() === "GET" ? route.fulfill({ json: { draft: null, manualRevision: 0 } }) : route.continue());
+    await page.addInitScript(controlRangeClock);
+    const { settings } = await (await context.request.get(fixture.url + "/api/settings")).json();
+    Object.assign(settings.display, { apply_color: "#ff0000", exclude_color: "#0000ff", overlay_opacity: .5, mosaic_preview: false });
+    fixture.setSettings(settings);
+    fixture.setCatalog(["first", "second"].map(id => ({ id, relativePath: id + ".png", sourceKind: "filesystem", width: 256, height: 128, candidateRevision: 1 })));
+    const assets = await page.evaluate(() => {
+      const image = document.createElement("canvas"); image.width = 256; image.height = 128;
+      const paint = image.getContext("2d");
+      const strip = (x, width) => {
+        paint.clearRect(0, 0, 256, 128); paint.fillRect(x, 0, width, 128);
+        return image.toDataURL().split(",")[1];
+      };
+      return { source: strip(0, 256), apply: strip(20, 100), exclude: strip(80, 100), second: strip(120, 50) };
+    });
+    const png = (route, key) => route.fulfill({ contentType: "image/png", body: Buffer.from(assets[key], "base64") });
+    await page.route("**/api/image/*", route => png(route, "source"));
+    await page.route("**/api/mask/**", route => {
+      const [image, role] = new URL(route.request().url()).pathname.split("/").slice(-2);
+      return png(route, image === "second" ? "second" : role);
+    });
+    await page.route("**/api/candidates/*", route => {
+      const roles = route.request().url().endsWith("/second") ? ["apply"] : ["apply", "exclude"];
+      const candidates = roles.map(role => ({ id: role, role, enabled: true, forced: true, expandPx: 0,
+        labelToken: role === "apply" ? "penis" : "hand", source: role === "apply" ? "target" : "hand_exclusion", refinement: null, confidence: .9, color: "#ff0000" }));
+      return route.fulfill({ json: { candidates, candidateRevision: 1 } });
+    });
+    await page.goto(fixture.url, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => appStartup);
+    const select = async id => {
+      await page.locator(`.gallery-item[data-id="${id}"]`).click();
+      await page.waitForFunction(id => state.currentId === id && !currentImageActionPending(), id);
+    };
+    const toggle = (role, mode) => page.locator(`[data-candidate-${mode}-toggle="${role}"]`).click();
+    // At half opacity blue over red retains one quarter of the original red.
+    const black = [0, 0, 0], red = [128, 0, 0], blue = [0, 0, 128], overlap = [64, 0, 128];
+    const check = async (label, expected, { flip = false, compare = false, on = true } = {}) => {
+      const actual = await page.evaluate(({ flip, compare, on }) => {
+        if (state.blinkPhase !== on) window.tickRangeDisplay();
+        flushRender();
+        const sample = (x, offset) => {
+          const px = offset + state.view.x + (flip ? 256 - x : x) * state.view.scale;
+          const py = state.view.y + 64 * state.view.scale;
+          return [...ctx.getImageData(Math.floor(px), Math.floor(py), 1, 1).data];
+        };
+        const pixels = [40, 100, 150, 220].map(x => sample(x, compare ? comparePaneBounds()[1].offset : 0));
+        if (compare) pixels.push(sample(40, 0));
+        return pixels;
+      }, { flip, compare, on });
+      if (compare) expected.push(black);
+      expected.forEach((rgb, i) => assert.ok([...rgb, 255].every((v, c) => Math.abs(actual[i][c] - v) <= 1),
+        `${label}: sample ${i} expected ${rgb}, got ${actual[i]}`));
+    };
+    await select("first");
+    await toggle("apply", "display"); await toggle("exclude", "display");
+    await check("detection", [red, overlap, blue, black]);
+    await check("blink off", [black, black, black, black], { on: false });
+    await check("blink on", [red, overlap, blue, black]);
+    await toggle("apply", "effective"); await toggle("exclude", "effective");
+    await check("effective", [red, blue, blue, black]);
+    await page.locator("#compareViewButton").click();
+    await check("compare", [red, blue, blue, black], { compare: true });
+    await page.locator("#flipHorizontalButton").click();
+    await page.waitForFunction(() => currentRecord().flipH && !state.transformPending);
+    await check("flipped", [red, blue, blue, black], { compare: true, flip: true });
+    await page.locator("#singleViewButton").click();
+    const canvasBox = await page.locator("#editorCanvas").boundingBox();
+    const scale = await page.evaluate(() => state.view.scale);
+    await page.mouse.move(canvasBox.x + canvasBox.width / 2, canvasBox.y + canvasBox.height / 2);
+    await page.mouse.wheel(0, -100);
+    await page.waitForFunction(before => state.view.scale > before, scale);
+    await check("zoomed", [red, blue, blue, black], { flip: true });
+    await page.locator("#brushTool").click();
+    const view = await page.evaluate(() => state.view);
+    const move = x => page.mouse.move(canvasBox.x + view.x + (256 - x) * view.scale, canvasBox.y + view.y + 64 * view.scale);
+    await move(190); await page.mouse.down();
+    await check("stroke start", [red, blue, blue, black], { flip: true });
+    await move(230);
+    await check("during stroke", [red, blue, blue, red], { flip: true });
+    await page.mouse.up();
+    await check("after stroke", [red, blue, blue, red], { flip: true });
+    await toggle("exclude", "effective"); await toggle("apply", "effective");
+    await check("both disabled", [black, black, black, black], { flip: true });
+    await toggle("apply", "effective");
+    await select("second");
+    await check("destination", [black, black, red, black]);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); await browser.close(); await closeServer(fixture.server); }
 });

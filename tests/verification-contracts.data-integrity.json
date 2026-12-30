@@ -3255,9 +3255,10 @@
       "sourceIds": [
         "DI-185"
       ],
-      "observation": "条件を外して再表示したカード、別行へ移った行、仮想表示へ戻った行の順序が過去の表示順に残らず、Tab順・読み上げ順・画面上の順序と一括選択・削除後の次画像の順序が一致する",
+      "observation": "条件を外して再表示したカード、別行へ移った行、仮想表示へ戻った行の順序が過去の表示順に残らず、Tab順・読み上げ順・画面上の順序と一括選択・削除後の次画像の順序が一致する。一覧のレコード差し替えや並べ替え後も現在の画像IDに従って保存可否を判定する",
       "status": "automated",
       "testIds": [
+        "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::editor actions follow the current id across record replacement and reorder",
         "node:tests/gallery/test_filter_navigation_and_delete_e2e.cjs::DI-185 repeated filter and folder changes restore visual and DOM catalogue order",
         "node:tests/gallery/test_filter_navigation_and_delete_e2e.cjs::DI-185 virtualized rows preserve screen reading and keyboard order",
         "node:tests/gallery/test_filtered_action_authority_e2e.cjs::DI-161 DI-164 DI-168 DI-181 DI-183 and DI-185 use the captured visible order for every successor boundary",

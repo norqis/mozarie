@@ -2319,11 +2319,12 @@ class WorkspaceStore:
             "exclusion": decoded["exclusion"] if "exclusion" in dirty else previous_layers.get("exclusion"),
             "erase": decoded["exclusionErase"] if "exclusionErase" in dirty else previous_layers.get("erase"),
         }
-        # Browser saves include all three layers, but a normal stroke changes
-        # one. Validate only newly inserted bytes.
-        for key, mask in layers.items():
-            if mask != previous_layers.get(key):
-                self._require_png_mask(mask)
+        # The history XOR validates each changed PNG in this transaction.
+        # Area fill records history separately, after its candidate edits.
+        if not record_history:
+            for key, mask in layers.items():
+                if mask != previous_layers.get(key):
+                    self._require_png_mask(mask)
         image = db.execute("SELECT candidate_revision FROM images WHERE image_id=?", (image_id,)).fetchone()
         revision = int(image["candidate_revision"])
         valid_ids = {str(row["candidate_id"]) for row in db.execute(
@@ -2928,8 +2929,9 @@ class WorkspaceStore:
             )}
         if not row: return None
         masks = (row["add_png"], row["exclusion_png"], row["exclusion_erase_png"])
-        for mask in masks:
-            self._require_png_mask(mask)
+        if encoder is not None:
+            for mask in masks:
+                self._require_png_mask(mask)
         removed = json.loads(row["removed_candidate_ids"])
         if not isinstance(removed, list) or any(not isinstance(item, str) for item in removed):
             raise ValueError("workspace removed candidates are invalid")
@@ -2942,4 +2944,6 @@ class WorkspaceStore:
             raise ValueError("workspace history is invalid") from exc
         if not isinstance(history, dict):
             raise ValueError("workspace history is invalid")
-        return {"add": encoder(masks[0]), "exclusion": encoder(masks[1]), "exclusionErase": encoder(masks[2]), "manualEnabled": bool(row["manual_enabled"]), "manualExclusionEnabled": bool(row["exclusion_enabled"]), "manualExclusionEraseEnabled": bool(row["exclusion_erase_enabled"]), "manualExclusionForced": bool(row["exclusion_forced"]), "removedCandidateIds": removed, "candidateRevision": current_revision, "hasEffectiveMask": bool(row["has_effective_mask"]), "history": history}
+        # Incremental edits consume raw PNGs directly during mask composition.
+        add, exclusion, erase = masks if encoder is None else map(encoder, masks)
+        return {"add": add, "exclusion": exclusion, "exclusionErase": erase, "manualEnabled": bool(row["manual_enabled"]), "manualExclusionEnabled": bool(row["exclusion_enabled"]), "manualExclusionEraseEnabled": bool(row["exclusion_erase_enabled"]), "manualExclusionForced": bool(row["exclusion_forced"]), "removedCandidateIds": removed, "candidateRevision": current_revision, "hasEffectiveMask": bool(row["has_effective_mask"]), "history": history}

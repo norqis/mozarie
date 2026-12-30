@@ -2801,7 +2801,7 @@ class CatalogMixin:
                 return result
 
     @staticmethod
-    def _decode_workspace_mask(value: Any) -> bytes | None:
+    def _workspace_mask_bytes(value: Any) -> bytes | None:
         if value is None or value == "": return None
         if isinstance(value, bytes):
             raw = value
@@ -2814,9 +2814,11 @@ class CatalogMixin:
                 raise ClientError("手描きマスクが正しくありません。", "input_invalid") from exc
         if not raw.startswith(PNG_SIGNATURE):
             raise ClientError("手描きマスクが正しくありません。", "input_invalid")
-        # Only dirty layers reach this decoder during an incremental save, so
-        # validating here preserves the old API contract without reopening the
-        # two unchanged 4K layers.
+        return raw
+
+    @classmethod
+    def _decode_workspace_mask(cls, value: Any) -> bytes | None:
+        raw = cls._workspace_mask_bytes(value)
         try:
             WorkspaceStore._decode_png_mask(raw)
         except ValueError as exc:
@@ -2851,10 +2853,16 @@ class CatalogMixin:
                 candidates = list(self.candidates.get(image_id, []))
             # Image ownership stays locked; unrelated catalogue reads need not
             # wait for full-resolution PNG decoding and mask composition.
+            existing = None
             if committed.get("dirtyLayers") is not None:
-                existing = self.workspace_store.manual(image_id, self._encode_workspace_mask) if self.workspace_id else self.projectless_manual_drafts.get(image_id)
-                for layer in ("add", "exclusion", "exclusionErase"):
-                    committed.setdefault(layer, (existing or {}).get(layer, ""))
+                existing = self.workspace_store.manual(image_id, None) if self.workspace_id else self.projectless_manual_drafts.get(image_id)
+            # Composition below validates active PNGs. Disabled layers still
+            # need validation, even when they do not affect the gallery flag.
+            for layer, flag in (("add", "manualEnabled"), ("exclusion", "manualExclusionEnabled"),
+                                ("exclusionErase", "manualExclusionEraseEnabled")):
+                value = committed.get(layer, (existing or {}).get(layer))
+                decode = self._decode_workspace_mask if committed.get(flag) is False else self._workspace_mask_bytes
+                committed[layer] = decode(value)
             committed["hasEffectiveMask"] = self._effective_mask_for_draft(image_id, candidates, committed)
             with self.lock:
                 self._assert_image_editable(image_id)
@@ -2863,7 +2871,7 @@ class CatalogMixin:
                 try:
                     # The manual row, its normalized removal IDs, exact candidate
                     # revision, and gallery scalar are one SQLite transaction.
-                    revision = self.workspace_store.save_manual(image_id, committed, self._decode_workspace_mask)
+                    revision = self.workspace_store.save_manual(image_id, committed, self._workspace_mask_bytes)
                     return revision
                 except ClientError:
                     raise

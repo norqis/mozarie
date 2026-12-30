@@ -77,7 +77,7 @@ const context = {
   requestAnimationFrame(callback) { callback(); return 1; }, cancelAnimationFrame() {}, Worker, FileReader,
   createImageBitmap: async (image) => ({ ...image, close() { this.closed = true; } }), OffscreenCanvas: class {},
   ImageData: class { constructor(data, width, height) { this.data = data; this.width = width; this.height = height; } },
-  window: { devicePixelRatio: 2 }, document: { activeElement: null },
+  window: { devicePixelRatio: 2 }, document: { activeElement: null, createElement: () => canvas() },
   stage: { clientWidth: 80, clientHeight: 60 }, toolRail: { offsetHeight: 10 }, canvas: displayCanvas,
   addCanvas, exclusionCanvas, exclusionEraseCanvas, effectiveExclusionCanvas, combinedCanvas, mosaicCanvas, historyAddCanvas, historyExclusionCanvas, historyExclusionEraseCanvas, originalCanvas, layerCanvas, boundaryOverlayCanvas,
   addCtx: addCanvas.ctx, exclusionCtx: exclusionCanvas.ctx, exclusionEraseCtx: exclusionEraseCanvas.ctx, effectiveExclusionCtx: effectiveExclusionCanvas.ctx, combinedCtx: combinedCanvas.ctx, mosaicCtx: mosaicCanvas.ctx, originalCtx: originalCanvas.ctx, layerCtx, boundaryOverlayCtx, ctx,

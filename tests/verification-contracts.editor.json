@@ -1549,9 +1549,10 @@
       "sourceIds": [
         "ED-106"
       ],
-      "observation": "4K画像で各ブラシを高速にドラッグし、多数候補がある状態で描画する → ポインター位置に追従し、候補数に比例して全画面を複製しない",
+      "observation": "4K画像で各ブラシを高速にドラッグし、多数候補がある状態で描画する → ポインター位置に追従し、候補数に比例して全画面を複製しない。8候補の適用範囲が点滅しても初回描画後の短いブラシ移動では1フレームの再描画面積が表示領域全体を下回る",
       "status": "automated",
       "testIds": [
+        "node:tests/test_mosaic_4k_e2e.cjs::4K drag renders a preview before pointerup with one bounded worker",
         "node:tests/test_editor_direct_observations_e2e.cjs::direct editor boundary and gesture observations > ED-106.1 every 4K brush keeps preview copies bounded with many candidates",
         "node:tests/test_mosaic_4k_e2e.cjs::4K durable brush keeps candidate masks, reads its dirty area, and cancels with bounded rollback tiles"
       ]
@@ -1727,9 +1728,10 @@
       "sourceIds": [
         "ED-114"
       ],
-      "observation": "無名作業で手描き、塗りつぶし、候補ON/OFF・強制・枠・削除、役割別一括操作、境界候補、反転を各1回実行し、ボタンとCtrl+Z/Ctrl+Shift+Zで戻す → 別画像へ混ざらず、再読み込み後も履歴基底と候補状態を復元する",
+      "observation": "無名作業で手描き、塗りつぶし、候補ON/OFF・強制・枠・削除、役割別一括操作、境界候補、反転を各1回実行し、ボタンとCtrl+Z/Ctrl+Shift+Zで戻す → 別画像へ混ざらず、再読み込み後も履歴基底と候補状態を復元する。手描きの差分保存ではPNGの重複復号を抑え、未変更層を維持し、不正なPNGは保存済みの状態を変えず拒否する",
       "status": "automated",
       "testIds": [
+        "python:tests.test_http_live_endpoints.LiveHttpEndpointTests.test_incremental_stroke_decodes_only_active_layers_and_changed_history",
         "python:tests.test_workspace.WorkspaceTests.test_anonymous_editor_state_reopens_without_mixing_other_image",
         "node:tests/editor/test_draft_transition_e2e.cjs::image transition waits for an already encoding draft and restores pixels and history",
         "node:tests/editor/test_draft_transition_e2e.cjs::returning to the current image supersedes a pending image selection",
@@ -2120,9 +2122,10 @@
       "sourceIds": [
         "ED-084"
       ],
-      "observation": "モザイク・除外の一括検出範囲または適用範囲をONにして画像を切り替える → 切替先の候補と手描き範囲が同じ方式で点滅する。空画像ではタイマーを止め設定を保持し、読込失敗は元の表示を維持する。OFF・個別表示・一覧クリアも区別する。個別候補の表示OFF・処理OFF・削除・役割の一括削除でも一括の表示設定を消さず、次画像と戻った画像へ引き継ぐ",
+      "observation": "モザイク・除外の一括検出範囲または適用範囲をONにして画像を切り替える → 切替先の候補と手描き範囲が同じ方式で点滅する。空画像ではタイマーを止め設定を保持し、読込失敗は元の表示を維持する。OFF・個別表示・一覧クリアも区別する。個別候補の表示OFF・処理OFF・削除・役割の一括削除でも一括の表示設定を消さず、次画像と戻った画像へ引き継ぐ。重なりの色と除外後の適用範囲が比較表示・反転・拡大・手描き中も正しい位置に表示される",
       "status": "automated",
       "testIds": [
+        "node:tests/editor/test_range_display_navigation_e2e.cjs::range blink pixels preserve overlap, effective masks, transforms and manual edits across images",
         "node:tests/editor/test_range_display_navigation_e2e.cjs::bulk range display follows image navigation without carrying image-specific selections",
         "node:tests/editor/test_range_display_navigation_e2e.cjs::bulk range modes survive individual off disable deletion and role deletion across navigation"
       ]

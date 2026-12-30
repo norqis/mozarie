@@ -18,16 +18,16 @@ class ExclusionMemoryTests(unittest.TestCase):
         for index in range(24):
             mask = np.zeros(hand.shape, dtype=np.uint8)
             mask[index:index + 100, index:index + 100] = 255
-            segments.append({"class_name": "penis", "mask": mask, "_detector_mask": mask,
-                             "_confirmed_hand": hand, "source": "target", "confidence": .9})
+            segments.append({"class_name": "penis", "mask": mask, "source": "target", "confidence": .9})
         original_masks = [segment["mask"] for segment in segments]
         tracemalloc.start()
         try:
+            subject._attach_hand_evidence(segments, segments, hand)
             result = subject._finalize_exclusions(rgb, segments)
             peak = tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()
-        self.assertLess(peak, hand.nbytes * 20 + 128 * 1024)
+        self.assertLess(peak, hand.nbytes * 3 + 128 * 1024)
         self.assertEqual(len(result), 24)
         for index, (before, after) in enumerate(zip(original_masks, result)):
             self.assertIs(after["mask"], before)

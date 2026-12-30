@@ -482,6 +482,7 @@ function syncCandidateDisplayButtons(presence) {
 }
 
 function clearCandidateBlink({ clearRoles = true } = {}) {
+  state.blinkOverlay?.release();
   state.blinkCandidateIds.clear(); state.blinkModes.clear(); if (clearRoles) state.blinkRoleModes.clear(); state.blinkPhase = false;
   if (state.blinkTimer) { clearInterval(state.blinkTimer); state.blinkTimer = null; }
   $("#candidatePane")?.classList.remove("blink-active", "blink-phase");
@@ -489,6 +490,7 @@ function clearCandidateBlink({ clearRoles = true } = {}) {
 
 function syncCandidateBlinkTimer() {
   if (!state.blinkCandidateIds.size) { clearCandidateBlink({ clearRoles: false }); return; }
+  if (state.blinkOverlay) state.blinkOverlay.key = null;
   if (!state.blinkTimer) {
     state.blinkPhase = true;
     state.blinkTimer = setInterval(() => {
@@ -1051,6 +1053,7 @@ function markStrokeDirty(tool, roi) {
   // A cancelled or replaced candidate preview invalidates the whole image.
   // A subsequent local stroke must not clear that pending global invalidation.
   const compositionRoi = state.maskDirty ? null : roi;
+  if (!compositionRoi && state.activeStroke) state.activeStroke.fullMaskRefresh = true;
   if (roi && state.activeStroke) state.activeStroke.dirtyRoi = mergeMosaicPreviewRoi(state.activeStroke.dirtyRoi, roi);
   markMaskDirty();
   if (tool === "brush") markDraftDirtyRoi("add", roi);
@@ -1145,6 +1148,8 @@ function enableManualLayerForTool(tool) {
 function beginManualStroke(point) {
   if (!isProcessableImage(currentRecord()) || manualCanvasInputLocked()) return;
   const editorState = hasDurableHistory() ? historyEditorState() : null;
+  // Re-enabling a layer can reveal earlier strokes outside this brush's bounds.
+  if (state.tool === "brush" && editorState?.manualEnabled === false) invalidateMaskComposition();
   enableManualLayerForTool(state.tool);
   state.activeStroke = {
     tool: state.tool, size: Number($("#brushSize").value), points: [{ ...point }], paintedPointCount: 1, rollback: new Map(),
@@ -1257,9 +1262,10 @@ function completeManualStroke() {
   }
   else if (stroke.tool === "eraser" || stroke.tool === "exclude_bucket") refreshManualLayerPresence("exclusion", "exclusionErase");
   else if (stroke.tool === "exclude_eraser") refreshManualLayerPresence("exclusionErase");
-  scheduleManualWorkspaceSave();
+  refreshCurrentReviewAndMask(stroke.tool === "brush" && !stroke.fullMaskRefresh ? stroke.dirtyRoi : null);
+  scheduleManualWorkspaceSave(state.maskStatus.get(state.currentId));
   recordHistoryOperation(stroke);
-  updateHistoryButtons(); updateCandidateStatus(); refreshCurrentReviewAndMask(stroke.tool === "brush" ? stroke.dirtyRoi : null); requestMosaicPreview(stroke.dirtyRoi); renderCandidates();
+  updateHistoryButtons(); updateCandidateStatus(); requestMosaicPreview(stroke.dirtyRoi); renderCandidates();
 }
 
 function invalidateProjectHistoryRefresh(imageId) {

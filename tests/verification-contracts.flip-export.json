@@ -1567,9 +1567,10 @@
       "sourceIds": [
         "FE-084"
       ],
-      "observation": "指定色の透明度を維持し",
+      "observation": "指定色やアルファ値による透明度を維持し、モザイク対象のないブロック行を含めて非選択画素を保つ",
       "status": "automated",
       "testIds": [
+        "python:tests.image_io.test_mosaic_transparency.MosaicTransparencyTests.test_sparse_block_rows_preserve_unselected_pixels_and_alpha",
         "python:tests.test_flip_export_contracts.FlipExportContractTests.test_palette_rgb_and_grayscale_colorkey_transparency_survives_metadata_drop",
         "python:tests.image_io.test_mosaic_transparency.MosaicTransparencyTests.test_colorkey_mosaic_preserves_alpha_pixels_and_selected_metadata",
         "python:tests.image_io.test_mosaic_transparency.MosaicTransparencyTests.test_transparent_colors_do_not_contribute_to_the_visible_average",

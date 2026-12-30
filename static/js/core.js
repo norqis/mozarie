@@ -441,7 +441,12 @@ function updateFilterMenuButtons() {
   }
 }
 
-function currentRecord() { return state.images.find((image) => image.id === state.currentId) || null; }
+let currentRecordIndex = -1;
+function currentRecord() {
+  if (!state.currentId) return null;
+  if (state.images[currentRecordIndex]?.id !== state.currentId) currentRecordIndex = imageIndex();
+  return state.images[currentRecordIndex] || null;
+}
 function isCurrentGeneration(generation) { return state.imageGeneration === generation; }
 function normaliseDetectionConfidence(value) { return Math.max(0.10, Math.min(1.00, Number(value) || 0.50)); }
 function detectionConfidence() { return normaliseDetectionConfidence(state.settings?.detection?.threshold); }
@@ -799,19 +804,20 @@ function selectedImages() {
   return state.images.filter((image) => state.selectedImageIds.has(image.id) && (!visibleIds || visibleIds.has(image.id)));
 }
 function clearBatchSelection() { state.selectedImageIds.clear(); state.selectionAnchorId = null; }
-function updateSelectionProcessActions() {
+function updateSelectionProcessActions(visibleImages) {
   const mutationLocked = state.projectReadOnly || Boolean(currentRecord()?.sourceDimensionsChanged) || state.projectOperationPending;
   const disabled = isBusy() || state.importing || mutationLocked || catalogStagingEditsActive()
-    || !selectedImages().some(isProcessableImage);
+    || !state.selectedImageIds.size
+    || !(visibleImages ?? (state.batchMode ? overviewImages() : state.images)).some((image) => state.selectedImageIds.has(image.id) && isProcessableImage(image));
   for (const button of document.querySelectorAll('[data-selection-action="detect"], [data-selection-action="clear"]')) button.disabled = disabled;
 }
-function updateSelectionActionBar() {
+function updateSelectionActionBar(visibleImages) {
   const count = state.selectedImageIds.size;
   $("#batchModeButton").setAttribute("aria-pressed", String(state.batchMode));
   $("#overviewSelectionBar").hidden = !state.batchMode;
   $("#selectionCount").textContent = t("selection.count", { count });
   $("#selectionActionsButton").disabled = count === 0;
-  updateSelectionProcessActions();
+  updateSelectionProcessActions(visibleImages);
 }
 function selectCatalogImage(imageId) {
   if (!state.images.some((image) => image.id === imageId)) return;
@@ -921,7 +927,8 @@ function updateActionButtons() {
   $("#pickFolder").disabled = busyLocked || mutationLocked || catalogStaging;
   const detectAllButton = $("#detectAllButton");
   detectAllButton.textContent = t("gallery.detectAll");
-  detectAllButton.disabled = busyLocked || mutationLocked || catalogStaging || allImageDetectionTargets().length === 0;
+  const hasProcessableImage = state.images.some(isProcessableImage);
+  detectAllButton.disabled = busyLocked || mutationLocked || catalogStaging || !hasProcessableImage;
   $("#detectCurrentButton").disabled = busyLocked || mutationLocked || catalogStaging || switchingImages || !currentProcessable;
   $("#detectionSettingsButton").disabled = busyLocked || mutationLocked || catalogStaging;
   $("#clearCurrentMasksButton").disabled = busyLocked || mutationLocked || catalogStaging || switchingImages || candidateLocked || !currentProcessable
@@ -933,10 +940,10 @@ function updateActionButtons() {
   for (const id of ["#galleryFilterButton", "#overviewFilterButton"]) $(id).disabled = filterLocked;
   for (const input of document.querySelectorAll("[data-gallery-filter], [data-overview-filter]")) input.disabled = filterLocked;
   if (filterLocked) closeFilterPopovers();
-  $("#clearAllMasksButton").disabled = busyLocked || mutationLocked || catalogStaging || processableImages().length === 0;
+  $("#clearAllMasksButton").disabled = busyLocked || mutationLocked || catalogStaging || !hasProcessableImage;
   for (const id of ["#clearCatalogButton", "#batchMoreButton"]) $(id).disabled = busyLocked || mutationLocked || catalogStaging || state.images.length === 0;
   $("#batchModeButton").disabled = busyLocked || mutationLocked || state.images.length === 0;
-  $("#saveAllButton").disabled = busyLocked || mutationLocked || catalogStaging || mutatingCandidates || processableImages().length === 0;
+  $("#saveAllButton").disabled = busyLocked || mutationLocked || catalogStaging || mutatingCandidates || !hasProcessableImage;
   const currentSaveDisabled = busyLocked || mutationLocked || catalogStaging || switchingImages || mutatingCandidates || !currentProcessable;
   $("#saveButton").disabled = currentSaveDisabled;
   const editorControlsLocked = busyLocked || mutationLocked || switchingImages || (Boolean(state.currentId) && !currentProcessable);

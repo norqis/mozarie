@@ -1244,7 +1244,7 @@ function bindEvents() {
   $("#hideAndNextButton").addEventListener("click", () => { void hideAndMoveNext(); });
   document.querySelectorAll("[data-selection-action]").forEach((button) => button.addEventListener("click", () => { void runSelectionAction(button.dataset.selectionAction); }));
   $("#selectionClearButton").addEventListener("click", () => { closeBatchMoreMenus(); state.batchMode = false; clearBatchSelection(); renderOverview(); updateSelectionActionBar(); });
-  $("#batchModeButton").addEventListener("click", () => { state.batchMode = true; clearBatchSelection(); renderOverview(); updateSelectionActionBar(); });
+  $("#batchModeButton").addEventListener("click", () => { state.batchMode = true; clearBatchSelection(); renderOverview(); });
   document.querySelectorAll("[data-candidate-batch]").forEach((button) => button.addEventListener("click", () => { void batchCandidateOperation(button.dataset.candidateBatch); }));
   document.querySelectorAll("[data-candidate-display-toggle]").forEach((button) => button.addEventListener("click", () => toggleCandidateDisplay(button.dataset.candidateDisplayToggle)));
   document.querySelectorAll("[data-candidate-effective-toggle]").forEach((button) => button.addEventListener("click", () => toggleCandidateEffective(button.dataset.candidateEffectiveToggle)));
@@ -1254,19 +1254,19 @@ function bindEvents() {
     await loadTranslations(event.target.value);
     renderShortcutBindings(bindings, actions);
   });
+  const refreshOverviewFilter = () => renderOverview(false, { syncFolders: false });
   document.querySelectorAll("[data-overview-filter]").forEach((input) => input.addEventListener("change", () => {
     if (isBusy() || state.importing) return;
     state.overviewFilter = new Set([...document.querySelectorAll("[data-overview-filter]:checked")].map((item) => item.dataset.overviewFilter));
-    reconcileOverviewSelection();
-    renderOverview();
+    refreshOverviewFilter();
   }));
   let overviewQueryTimer = null;
   $("#overviewQuery").addEventListener("input", (event) => {
     state.overviewQuery = event.target.value;
     clearTimeout(overviewQueryTimer);
-    overviewQueryTimer = setTimeout(() => { reconcileOverviewSelection(); renderOverview(); }, 120);
+    overviewQueryTimer = setTimeout(refreshOverviewFilter, 120);
   });
-  $("#overviewFolder").addEventListener("change", (event) => { state.overviewFolder = event.target.value; reconcileOverviewSelection(); renderOverview(); });
+  $("#overviewFolder").addEventListener("change", (event) => { state.overviewFolder = event.target.value; refreshOverviewFilter(); });
   $("#brushTool").addEventListener("click", () => setTool("brush")); $("#eraserTool").addEventListener("click", () => setTool("eraser"));
   $("#excludeEraserTool").addEventListener("click", () => setTool("exclude_eraser"));
   $("#boundaryTool").addEventListener("click", () => {

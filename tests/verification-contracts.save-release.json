@@ -997,9 +997,10 @@
       "sourceIds": [
         "SV-058"
       ],
-      "observation": "DOMとメモリが繰り返しで増え続けず、全件の画像本体を再取得し続けない。ウィンドウサイズ変更や確認状態の再描画でも非表示一覧を全件生成しない。",
+      "observation": "DOMとメモリが繰り返しで増え続けず、全件の画像本体を再取得し続けない。ウィンドウサイズ変更や確認状態の再描画でも非表示一覧を全件生成しない。画像一覧の絞り込みや選択変更では同じフォルダー選択肢を再利用し、選択件数とフォーカスを操作に合わせる。",
       "status": "automated",
       "testIds": [
+        "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::overview keeps filtered selection and focus in sync without rebuilding unchanged folder choices",
         "node:tests/test_gallery_performance_e2e.cjs::20k gallery DOM decoded cache and full-image requests stay bounded",
         "node:tests/test_resources.cjs::resource ownership contracts > 400 selections keep decoded image ownership bounded"
       ]

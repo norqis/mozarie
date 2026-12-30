@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image, PngImagePlugin
 
@@ -48,6 +49,20 @@ class CandidateExpandTests(unittest.TestCase):
             expand_mask(source, -1)
         with self.assertRaises(ValueError):
             expand_mask(source, 10)
+
+    def test_sparse_expansion_matches_full_frame_at_edges_and_large_radii(self):
+        for radius, (y, x) in [(3, (0, 0)), (8, (301, 372)), (128, (149, 176)), (129, (0, 372)), (160, (187, 179))]:
+            with self.subTest(radius=radius, y=y, x=x):
+                source = np.zeros((302, 373), dtype=np.uint8)
+                source[y, x] = 1
+                binary = (source > 0).astype(np.uint8) * 255
+                if radius <= 128:
+                    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1,) * 2)
+                    expected = cv2.dilate(binary, kernel)
+                else:
+                    rows, columns = np.ogrid[:302, :373]
+                    expected = ((rows - y) ** 2 + (columns - x) ** 2 <= radius ** 2) * 255
+                np.testing.assert_array_equal(expand_mask(source, radius), expected)
 
     def test_large_padding_uses_image_space_and_saturates_without_a_large_kernel(self):
         source = np.zeros((17, 31), dtype=np.uint8)

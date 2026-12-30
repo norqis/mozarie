@@ -3,6 +3,76 @@ const test = require("node:test");
 const { chromium } = require("playwright");
 const { closeServer, startFixtureServer } = require("./test_import_picker_e2e.cjs");
 
+async function measureBlink(page, geometry) {
+  const viewport = await page.evaluate(() => {
+    state.candidateImages = new Map();
+    state.candidates = Array.from({ length: 8 }, (_, i) => {
+      const id = "mask-" + i;
+      const mask = document.createElement("canvas"); mask.width = 3840; mask.height = 2160;
+      mask.getContext("2d").fillRect(240 + 420 * i, 500, 280, 360);
+      state.candidateImages.set(id, mask);
+      return { id, role: i < 4 ? "apply" : "exclude", enabled: true, forced: true, expandPx: 0 };
+    });
+    resetHistoryToCurrentManualMask(); markMaskDirty(); flushMaskComposition(); renderCandidates(); requestMosaicPreview();
+    const overlay = drawCandidateBlinkOverlay;
+    const tint = paintTintedLayer;
+    const clear = layerCtx.clearRect.bind(layerCtx);
+    let frame;
+    paintTintedLayer = (...args) => { if (frame) frame.tints++; return tint(...args); };
+    layerCtx.clearRect = (x, y, w, h) => {
+      if (frame) frame.area += w * h;
+      return clear(x, y, w, h);
+    };
+    drawCandidateBlinkOverlay = (...args) => {
+      if (!state.activeStroke) return overlay(...args);
+      frame = { at: performance.now(), visible: state.blinkPhase, tints: 0, area: 0 };
+      overlay(...args);
+      window.blinkFrames.push(frame);
+      frame = null;
+    };
+    return layerCanvas.width * layerCanvas.height;
+  });
+  await page.waitForFunction(() => !state.mosaicWorkerBusy && !state.mosaicPreviewRequested);
+  await page.locator("#brushTool").click();
+  for (const blink of [false, true]) {
+    if (blink) {
+      for (const role of ["apply", "exclude"]) await page.locator('[data-candidate-effective-toggle="' + role + '"]').click();
+      assert.equal(await page.evaluate(() => state.candidates.filter(({ id }) => candidateDisplayMode(id) === "effective").length), 8);
+      await page.waitForFunction(() => !state.blinkPhase);
+      await page.waitForFunction(() => state.blinkPhase);
+    }
+    await page.evaluate(() => { window.blinkFrames = []; });
+    await page.mouse.move(geometry.x, geometry.y); await page.mouse.down();
+    await page.mouse.move(geometry.endX, geometry.endY, { steps: 48 });
+    const frames = await page.evaluate(() => window.blinkFrames);
+    if (blink) {
+      // Read pixels after sampling so GPU readback does not affect frame timing.
+      const samples = await page.waitForFunction(() => {
+        if (!state.blinkPhase) return false;
+        flushRender();
+        const pixel = (x, y) => ctx.getImageData(state.view.x + x * state.view.scale, state.view.y + y * state.view.scale, 1, 1).data;
+        const apply = pixel(360, 640); const exclude = pixel(2460, 640); const brush = pixel(2040, 1080);
+        return { apply: apply[0] > apply[2], exclude: exclude[2] > exclude[0], brush: brush[0] > brush[2] };
+      });
+      assert.deepEqual(await samples.jsonValue(), { apply: true, exclude: true, brush: true });
+      await samples.dispose();
+    }
+    await page.mouse.up();
+    const visible = frames.filter((f) => f.visible === blink);
+    assert.ok(visible.length >= 2);
+    const gaps = frames.slice(1).map((f, i) => f.at - frames[i].at).sort((a, b) => a - b);
+    const tints = visible.reduce((sum, f) => sum + f.tints, 0);
+    const passes = visible.reduce((sum, f) => sum + f.area, 0) / viewport;
+    const p95 = gaps[Math.ceil(gaps.length * .95) - 1];
+    const peak = Math.max(...visible.slice(1).map((f) => f.area / viewport));
+    console.log(`4K blink=${blink} frames=${frames.length} measured=${visible.length} tints=${tints} passes=${passes.toFixed(3)} viewport=${viewport} peak=${peak.toFixed(3)} p95=${p95.toFixed(1)}ms`);
+    assert.ok(peak < 1, "after the initial overlay, a short brush movement repaints less than one viewport across all candidates");
+    await page.waitForFunction(() => !state.activeStroke && !state.mosaicWorkerBusy && !state.mosaicPending);
+    await page.locator("#undoButton").click();
+    await page.waitForFunction(() => !state.historyRestoreBusy && !state.manualMaskPresent);
+  }
+}
+
 test("4K drag renders a preview before pointerup with one bounded worker", { timeout: 60000 }, async () => {
   const fixture = await startFixtureServer();
   const browser = await chromium.launch();
@@ -163,6 +233,7 @@ test("4K drag renders a preview before pointerup with one bounded worker", { tim
     await page.waitForFunction(() => !state.activeStroke && !state.manualMaskPresent && state.maskStatus.get("sample") === false);
     assert.equal(await page.evaluate(({ logical }) => combinedCtx.getImageData(logical.x, logical.y, 1, 1).data[3], geometry), 0,
       "undoing the last manual stroke still clears the effective mask and its status");
+    await measureBlink(page, geometry);
     console.log(`4K focused preview: paintP95=${dragMetrics.p95.toFixed(1)}ms patchP95=${dragMetrics.patchP95.toFixed(1)}ms complete=${metrics.completionMs.toFixed(1)}ms workers=${metrics.workerMax}`);
   } finally {
     await context?.close();
