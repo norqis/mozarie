@@ -7,7 +7,7 @@
   },
   "baseline": {
     "rows": 129,
-    "observations": 182
+    "observations": 183
   },
   "observations": [
     {
@@ -728,6 +728,17 @@
       "status": "automated",
       "testIds": [
         "node:tests/test_workspace_splitters_e2e.cjs::workspace pane splitters preserve content and use gesture deltas"
+      ]
+    },
+    {
+      "key": "ED-050.2",
+      "sourceIds": [
+        "ED-050"
+      ],
+      "observation": "左一覧の幅をキーボードで広げても最小幅にしても「画像一覧」の幅は変わらず、並べ替えと隣り合って左に揃う。最小幅では絞り込みの下に折り返す。",
+      "status": "automated",
+      "testIds": [
+        "node:tests/gallery/test_catalog_reorder_e2e.cjs::gallery sorts by edited numeric filename or addition order without losing filters and selection"
       ]
     },
     {
