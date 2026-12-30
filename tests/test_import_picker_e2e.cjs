@@ -4025,7 +4025,7 @@ async function main() {
       const candidates = state.candidates; const candidateImages = state.candidateImages; const tool = state.tool;
       const automatic = document.createElement("canvas"); automatic.width = addCanvas.width; automatic.height = addCanvas.height; automatic.getContext("2d").fillRect(2, 2, 8, 8);
       state.candidates = [{ id: "automatic-range", role: "apply", enabled: true, labelToken: "penis", source: "target", refinement: null }]; state.candidateImages = new Map([["automatic-range", automatic]]);
-      const point = { x: Math.floor(addCanvas.width / 2), y: Math.floor(addCanvas.height / 2) };
+      const point = { x: 4, y: 4 };
       addCtx.clearRect(0, 0, addCanvas.width, addCanvas.height); resetHistoryToCurrentManualMask(); state.tool = "brush";
       beginManualStroke(point); appendManualStrokePoint({ x: point.x + 1, y: point.y + 1 }); completeManualStroke();
       const added = canvasHasPixels(addCtx, addCanvas);

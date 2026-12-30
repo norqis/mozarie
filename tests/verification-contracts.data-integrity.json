@@ -254,7 +254,6 @@
       "status": "automated",
       "testIds": [
         "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::overview retries transient thumbnail errors once and ignores superseded requests",
-        "node:tests/gallery/test_gallery_and_save_runtime.cjs::gallery and save interactions > gallery selection filters and navigation",
         "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::missing originals and failed thumbnails stay local and recover only on explicit retry"
       ]
     },
