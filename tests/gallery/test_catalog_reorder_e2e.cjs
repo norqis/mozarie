@@ -27,9 +27,28 @@ test("gallery sorts by edited numeric filename or addition order without losing 
     await page.goto(fixture.url, { waitUntil: "domcontentloaded" });
     await page.evaluate(() => appStartup);
     const button = page.locator("#gallerySortButton");
-    const overviewButton = await page.locator("#overviewButton").boundingBox();
-    const sortButton = await button.boundingBox();
-    assert.ok(sortButton.x >= overviewButton.x + overviewButton.width && Math.abs(sortButton.y - overviewButton.y) < 2);
+    const splitter = page.locator("#gallerySplitter");
+    const overview = page.locator("#overviewButton");
+    const initialWidth = (await overview.boundingBox()).width;
+    for (const key of ["Shift+ArrowRight", "Home"]) {
+      await splitter.press(key);
+      const pane = await page.locator("#galleryPaneContent").boundingBox();
+      const filter = await page.locator("#galleryFilterButton").boundingBox();
+      const list = await overview.boundingBox();
+      const sort = await button.boundingBox();
+      assert.equal(list.width, initialWidth);
+      assert.ok(filter.x - pane.x < 10);
+      if (key === "Home") {
+        assert.ok(list.y >= filter.y + filter.height);
+        assert.equal(list.x, filter.x);
+      } else {
+        assert.equal(list.y, filter.y);
+        assert.ok(Math.abs(list.x - filter.x - filter.width - 4) < 1);
+      }
+      assert.equal(sort.y, list.y);
+      assert.ok(Math.abs(sort.x - list.x - list.width - 4) < 1);
+    }
+    await splitter.dblclick();
     for (const flag of ["projectReadOnly", "saving"]) {
       await page.evaluate(key => { state[key] = true; updateActionButtons(); }, flag);
       assert.equal(await button.isDisabled(), true, flag);

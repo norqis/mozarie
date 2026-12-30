@@ -39,13 +39,13 @@ h2 { margin: 0 0 2px; font-size: 14px; } .muted { color: #98a2ad; font-size: 12p
 #selectionActionsButton { anchor-name: --selection-actions-menu; }
 #selectionActionsMenu { position-anchor: --selection-actions-menu; inset: auto; right: anchor(right); left: auto; top: anchor(bottom); width: 140px; min-width: 0; max-width: calc(100vw - 16px); margin-top: 5px; overflow-wrap: anywhere; }
 #galleryPaneContent { container-type: inline-size; }
-.gallery-tabs { display: grid; grid-template-columns: auto 1fr 30px; gap: 4px; padding: 7px 6px; border-bottom: 1px solid #3b424a; }
+.gallery-tabs { display: grid; grid-template-columns: auto max-content 30px; justify-content: start; gap: 4px; padding: 7px 6px; border-bottom: 1px solid #3b424a; }
 .gallery-tabs > button { padding-inline: 4px; font-size: 12px; }
 #gallerySortButton { display: grid; place-items: center; }
 #gallerySortMenu { inset: auto; width: max-content; padding: 5px; }
 #gallerySortMenu button { text-align: left; }
 @container (width < 205px) {
-  .gallery-tabs { grid-template-columns: 1fr 30px; }
+  .gallery-tabs { grid-template-columns: max-content 30px; }
   #galleryFilterButton { grid-column: 1 / -1; }
 }
 .filter-menu-button[aria-expanded="true"] { border-color: #72cdb3; background: #29483f; }
