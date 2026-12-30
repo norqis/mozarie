@@ -1743,6 +1743,7 @@
         "node:tests/editor/test_draft_residency_e2e.cjs::project creation retries failed metadata saves before discarding the previous editor",
         "node:tests/test_workspace_runtime.cjs::workspace runtime contracts",
         "node:tests/editor/test_draft_residency_e2e.cjs::legacy non-durable drafts keep local history when leaving after a save",
+        "node:tests/editor/test_draft_residency_e2e.cjs::local brush history restores the full stroke after visiting a smaller image",
         "python:tests.test_editor_gesture_live_browser.LiveEditorGestureBrowserTests.test_anonymous_compact_draft_keeps_layers_through_edit_undo_redo_and_reload",
         "python:tests.test_http_live_endpoints.LiveHttpEndpointTests.test_manual_png_processing_does_not_block_catalog_reads",
         "node:tests/editor/test_draft_residency_e2e.cjs::failed empty draft deletion keeps the cleared canvas until retry succeeds"

@@ -1034,17 +1034,19 @@ function paintStrokeOnContexts(addContext, exclusionContext, exclusionEraseConte
 
 function strokeDirtyRoi(points, size) {
   if (!points?.length || !state.currentImage) return null;
+  // Local history replays after the masks resize but before the source canvas changes.
+  const { width, height } = addCanvas;
   const radius = size / 2 + 1;
   let left = points[0].x; let right = points[0].x; let top = points[0].y; let bottom = points[0].y;
   for (const point of points) { left = Math.min(left, point.x); right = Math.max(right, point.x); top = Math.min(top, point.y); bottom = Math.max(bottom, point.y); }
   if (right + size / 2 <= 0 || bottom + size / 2 <= 0
-    || left - size / 2 >= originalCanvas.width || top - size / 2 >= originalCanvas.height) return null;
+    || left - size / 2 >= width || top - size / 2 >= height) return null;
   const block = Math.max(1, Number(calculatedBlockSize()));
   return {
     left: Math.max(0, Math.floor((left - radius) / block) * block),
     top: Math.max(0, Math.floor((top - radius) / block) * block),
-    right: Math.min(originalCanvas.width, Math.ceil((right + radius) / block) * block),
-    bottom: Math.min(originalCanvas.height, Math.ceil((bottom + radius) / block) * block),
+    right: Math.min(width, Math.ceil((right + radius) / block) * block),
+    bottom: Math.min(height, Math.ceil((bottom + radius) / block) * block),
   };
 }
 

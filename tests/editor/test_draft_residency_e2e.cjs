@@ -5,7 +5,7 @@ const test = require("node:test");
 const { chromium } = require("playwright");
 const { appendBrowserCoverage, closeServer, startFixtureServer } = require("../test_import_picker_e2e.cjs");
 
-async function withDrafts(run, { count = 3, durable = true } = {}) {
+async function withDrafts(run, { count = 3, durable = true, smallNeighbor = false } = {}) {
   const fixture = await startFixtureServer();
   let browser, context, page, releaseWrite;
   const covered = process.env.MOZARIE_JS_COVERAGE === "1";
@@ -34,18 +34,25 @@ async function withDrafts(run, { count = 3, durable = true } = {}) {
       context.fillStyle = "#888"; context.fillRect(0, 0, 100, 80);
       const image = canvas.toDataURL();
       context.clearRect(0, 0, 100, 80); context.fillStyle = "white"; context.fillRect(3, 3, 5, 5);
-      return { image, mask: canvas.toDataURL() };
+      const mask = canvas.toDataURL();
+      canvas.width = canvas.height = 12;
+      return { image, mask, small: canvas.toDataURL() };
     });
     const images = Array.from({ length: count }, (_, index) => ({
       id: `draft-${index}`, relativePath: `${index}.png`, sourceKind: "filesystem", width: 100, height: 80,
       candidateCount: 0, enabledCandidateCount: 0, reviewed: false, hidden: false, hasEffectiveMask: true, flipH: false, flipV: false,
     }));
     for (const image of images) saved.set(image.id, { add: assets.mask, exclusion: "", exclusionErase: "", candidateRevision: 0, hasEffectiveMask: true });
+    if (smallNeighbor) {
+      Object.assign(images[1], { width: 12, height: 12, hasEffectiveMask: false });
+      saved.delete(images[1].id);
+    }
     await page.route("**/api/images", (route) => route.fulfill({ json: {
       images, root: "G:/fixture", catalogGeneration: 1, workspaceId: durable ? "draft-workspace" : null,
       historyDurable: durable, project: null, readOnly: false, sources: [],
     } }));
     await page.route("**/api/image/**", (route) => route.fulfill({ contentType: "image/png", body: Buffer.from(assets.image.split(",")[1], "base64") }));
+    if (smallNeighbor) await page.route("**/api/image/draft-1*", (route) => route.fulfill({ contentType: "image/png", body: Buffer.from(assets.small.split(",")[1], "base64") }));
     await page.route("**/api/workspace/manual/**", async (route) => {
       const request = route.request();
       const [imageId, action, sessionId, layer] = new URL(request.url()).pathname.slice("/api/workspace/manual/".length).split("/");
@@ -229,6 +236,24 @@ test("project creation retries failed metadata saves before discarding the previ
   await select(page, "draft-0");
   assert.equal(await page.evaluate(() => state.manualEnabled), false, "the saved setting survives a complete browser reload");
 }));
+
+test("local brush history restores the full stroke after visiting a smaller image", () => withDrafts(async (page) => {
+  await page.locator("#brushTool").click();
+  await page.locator("#brushSize").fill("8");
+  const point = await page.evaluate(() => {
+    const box = canvas.getBoundingClientRect();
+    return { x: box.left + state.view.x + 75 * state.view.scale, y: box.top + state.view.y + 55 * state.view.scale };
+  });
+  await page.mouse.click(point.x, point.y);
+  await settled(page);
+  const mask = () => page.evaluate(() => addCanvas.toDataURL());
+  const painted = await mask();
+  assert.equal(await page.evaluate(() => addCtx.getImageData(75, 55, 1, 1).data[3]), 255);
+  await select(page, "draft-1");
+  assert.deepEqual(await page.evaluate(() => [originalCanvas.width, originalCanvas.height]), [12, 12]);
+  await select(page, "draft-0");
+  assert.equal(await mask(), painted, "the smaller image must not clip the restored brush");
+}, { durable: false, count: 2, smallNeighbor: true }));
 
 test("legacy non-durable drafts keep local history when leaving after a save", { timeout: 30000 }, () => withDrafts(async (page, control) => {
   await page.locator("#brushTool").click();
