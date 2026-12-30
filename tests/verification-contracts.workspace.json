@@ -1567,7 +1567,7 @@
       "status": "automated",
       "testIds": [
         "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_clear_project_images_closes_live_project_but_keeps_empty_project_and_sources",
-        "python:tests.workspace.test_boundary_catalog_concurrency.BoundaryCatalogConcurrencyTests.test_clear_replace_and_delete_project_finish_during_boundary_preparation",
+        "python:tests.workspace.test_boundary_catalog_concurrency.BoundaryCatalogConcurrencyTests.test_clear_append_and_delete_project_finish_during_boundary_preparation",
         "python:tests.test_project_native_relink_http.ProjectNativeRelinkHttpTests.test_relink_publish_failure_restores_durable_source_and_retries"
       ]
     },
@@ -2262,6 +2262,7 @@
       "observation": "Bを読み込んだら、Aの無名作業を保持し、Bの画像を末尾に追加する。",
       "status": "automated",
       "testIds": [
+        "python:tests.test_settings_import_regressions.SettingsImportRegressionTests.test_live_browser_settings_detection_and_file_entry_points",
         "python:tests.test_http_import_regression.FolderLoadLoggingContractTests.test_folder_endpoint_returns_mixed_failures_and_all_invalid_failure_list",
         "python:tests.test_unnamed_folder_reload.UnnamedFolderReloadTests.test_same_folder_reload_and_second_folder_append_keep_manual_edits_and_history"
       ]

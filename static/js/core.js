@@ -1088,7 +1088,7 @@ function setMosaicPreviewEnabled(enabled) {
   render();
 }
 
-function resetCatalog(images, root) {
+function resetCatalog(images, root, { preserveSourceAccess = false } = {}) {
   if (typeof clearPendingBrowserProjectSources === "function") clearPendingBrowserProjectSources();
   ++state.imageGeneration;
   closeBoundaryModeMenu({ restoreFocus: true });
@@ -1099,8 +1099,11 @@ function resetCatalog(images, root) {
   state.images = images;
   state.singleSave = null;
   state.projectHistory.clear();
-  state.sourceAccess.clear();
-  state.projectlessDirectorySources.clear();
+  if (preserveSourceAccess) pruneSourceAccess();
+  else {
+    state.sourceAccess.clear();
+    state.projectlessDirectorySources.clear();
+  }
   state.missingNativeSources = [];
   state.galleryFilter.clear(); state.overviewFilter.clear(); state.overviewQuery = "";
   for (const input of document.querySelectorAll("[data-gallery-filter], [data-overview-filter]")) input.checked = false;
@@ -1174,7 +1177,7 @@ async function loadFolder({ skipSameSourceWarning = false, path: suppliedPath = 
       await flushAllWorkspaceMutations();
       const data = await catalogApi("/api/folder", { path }, { method: "POST", signal, resyncOnFailure: false });
       if (!isCurrentCatalogEpoch(epoch)) return;
-      resetCatalog(data.images || [], data.root || path);
+      resetCatalog(data.images || [], data.root || path, { preserveSourceAccess: true });
       importedRoot = data.root || path;
       importSucceeded = true;
       applyProjectSnapshot(data);

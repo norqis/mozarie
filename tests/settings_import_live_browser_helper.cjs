@@ -174,13 +174,29 @@ async function drop(page, names, { target = "#gallery", rejectHandle = false, in
       await drop(page, ["after-failure.png"], { target: "body" });
       assert.equal(await page.locator("#pickFolder").isEnabled(), true);
 
-      // The path entry point still replaces the temporary browser catalog
-      // with its original filesystem source and dimensions.
+      const beforePath = await page.evaluate(() => state.images.map(({ id, relativePath }) => ({ id, relativePath })));
+      const loaded = page.waitForResponse(response => response.url().endsWith("/api/folder") && response.request().method() === "POST");
       await page.locator("#pickFolder").click();
       await page.locator("#folderPath").fill(sourcePath);
       await page.locator("#loadFolderButton").click();
-      await page.waitForFunction(() => !state.importing && state.images.length === 1 && state.images[0].relativePath === "source.png");
-      assert.deepEqual(await page.evaluate(() => ({ kind: state.images[0].sourceKind, width: state.images[0].width, height: state.images[0].height })), { kind: "filesystem", width: 32, height: 24 });
+      const response = await loaded;
+      assert.equal(response.status(), 200);
+      await page.waitForFunction(generation => !state.catalogTransition && !state.importing &&
+        state.serverCatalogGeneration === generation, (await response.json()).catalogGeneration);
+      const images = await page.evaluate(() => state.images);
+      assert.deepEqual(images.slice(0, -1).map(({ id, relativePath }) => ({ id, relativePath })), beforePath);
+      const added = images.at(-1);
+      assert.deepEqual([added.relativePath, added.sourceKind, added.width, added.height], ["source.png", "filesystem", 32, 24]);
+      const sameName = images.filter(image => image.relativePath === "source.png");
+      assert.equal(sameName.length, 2);
+      assert.notEqual(sameName[0].id, added.id);
+      assert.deepEqual(await page.evaluate(async () => {
+        const handles = [window.fixtureDropHandle, window.fixturePickerHandle];
+        return Promise.all(handles.map(handle => {
+          const image = state.images.find(item => item.relativePath === handle.name);
+          return state.sourceAccess.get(image.id)?.fileHandle?.isSameEntry(handle);
+        }));
+      }), [true, true], "path import preserves both original browser file handles");
       assert.equal(page.url(), url);
     } finally { await context.close(); }
     console.log(`live browser settings, detection start, picker/drop/path: ${((performance.now() - started) / 1000).toFixed(3)}s`);
