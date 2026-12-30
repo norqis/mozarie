@@ -1374,9 +1374,11 @@
       "sourceIds": [
         "WS-084"
       ],
-      "observation": "既存PJを示す警告と、既存PJを開く・別に作成の選択肢を表示する",
+      "observation": "同じフォルダーの警告で既存PJを開く・別に作成・キャンセルを選べる。パス指定では作成せず開くか、作業中のPJに追加できる。確認と作成提案を繰り返さず、既存PJの画像と確認状態を保つ。フォルダー選択時の追加ボタンは一つだけ表示する",
       "status": "automated",
       "testIds": [
+        "node:tests/projects/test_first_import_project_prompt_e2e.cjs::same-folder path opens without another prompt and keeps the current workspace",
+        "python:tests.http.test_project_http_endpoints.ProjectHttpCoverageTests.test_same_folder_import_keeps_the_matching_project_intact",
         "node:tests/workspace/test_project_manager_details_e2e.cjs::same-folder warning ignores detached browser sources and resolves active aliases",
         "node:tests/test_project_ui_runtime.cjs::same-source warning offers open separate and cancel without changing work until chosen"
       ]

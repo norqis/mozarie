@@ -40,6 +40,7 @@ test('area tools expose distinct controls persist replacement and preserve color
   for (const [id,tool] of [['mosaicAreaBucketTool','area_bucket'],['mosaicEncloseTool','area_enclose'],['excludeAreaBucketTool','exclude_area_bucket'],['excludeEncloseTool','exclude_area_enclose']]) {
     await page.locator('#'+id).click(); assert.equal(await page.evaluate(() => state.tool),tool);
     assert.equal(await page.locator('#'+id).getAttribute('aria-pressed'),'true'); assert.equal(await page.locator('#areaFillOptions').isVisible(),true);
+    assert.equal(await page.locator('#areaFillOptions').innerText(), '範囲内の既存処理を上書き');
   }
   assert.equal(await page.locator('#areaReplaceExisting').isChecked(),false);
   await page.locator('#areaReplaceExisting').check();

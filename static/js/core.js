@@ -1177,7 +1177,7 @@ async function loadFolder({ skipSameSourceWarning = false, path: suppliedPath = 
   if (!skipSameSourceWarning && typeof openSameSourceDialog === "function" && await openSameSourceDialog(path)) return;
   const picker = $("#pickerMenu");
   if (picker?.matches?.(":popover-open")) picker.hidePopover();
-  const projectSuggestion = captureProjectImportSuggestion();
+  const projectSuggestion = skipSameSourceWarning ? null : captureProjectImportSuggestion();
   let importSucceeded = false;
   let importedRoot = path;
   try {

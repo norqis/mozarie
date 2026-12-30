@@ -427,6 +427,8 @@ ED-084.2 の `editor/test_range_display_navigation_e2e.cjs` は検出範囲の�
 
 WS-011.1・WS-011.2 は、別フォルダー読込で無名作業へ切り替える旧契約を、開いているプロジェクトへの追加に変更しました。`ProjectCatalogCoverageTests.test_adding_other_folder_preserves_project_sources_edits_and_restart` は別ディレクトリの同名画像、候補・手描き・名前変更・確認状態・履歴の独立、再読込の重複防止、空／破損フォルダー失敗時の全状態保持、再起動後の復元を確認します。既存の順序を保持し、新しい画像は末尾に追加します。`LiveProjectHistoryBrowserTests.test_project_keeps_native_paths_picker_and_drop_imports_together` は実HTTP・SQLite・Chromiumでパス入力、フォルダー選択、画像選択、ドロップを同じプロジェクトへ混在させ、既存IDと確認状態を保持することを確認します。OSの選択画面だけを実OPFSハンドルで置き換えます。別ソース同名画像のZIP出力試験も、公開のフォルダー追加経路から検証します。
 
+WS-084.1 の `projects/test_first_import_project_prompt_e2e.cjs` は既存プロジェクトと同じパスを指定し、「プロジェクトを作成せず開く」または「現在のプロジェクトに追加」で確認や作成提案が繰り返されず、指定した作業先の画像一覧に反映されることを確認する。`http/test_project_http_endpoints.py` は同じフォルダーを一時作業と別プロジェクトで読み込んだ後、元のプロジェクトを開き直して画像と確認済み状態を照合する。フォルダー選択画面からの追加では追加ボタンを一つだけ表示する。
+
 WS-084.1 の `workspace/test_project_manager_details_e2e.cjs` は Chromium の専用ファイルシステムと IndexedDB で、同じフォルダーの確認に現在も登録のあるプロジェクトだけが表示されることを検証する。最後の登録が外れた別プロジェクトの記録がブラウザーに残っていても確認は出ず、現在のプロジェクトの別名で記録されたフォルダーには既存の登録IDで画像を追加する。
 
 WS-036.4 は `LiveProjectHistoryBrowserTests.test_source_delete_navigation_restores_editor_and_candidate_controls` と `test_list_removal_navigation_restores_editor_and_candidate_controls` で確認します。実HTTP・SQLite・Chromiumで削除応答を保留して処理中の無効化を観測し、絞り込み後の次画像・末尾の前画像へ移動した後のツール、検出候補・手描き3層、一括ボタンの再有効化と実操作を確認します。確認済み画像は移動先から除外し、絞り込み対象がなくなると編集不可へ戻します。終了時に候補欄を一度再生成し、全画面の状態更新ごとの再生成は追加しません。
@@ -455,7 +457,7 @@ ED-105.2 の `test_area_fill_e2e.cjs` はモザイク・除外ともに、画像
 
 ED-004.3・ED-008.2・ED-105.2 は `tests/editor/test_area_fill_worker.cjs`、`tests/editor/test_area_fill_e2e.cjs`、`tests/test_area_fill_live_browser.py` で、モザイク・除外それぞれの自動候補と手描きの壁、閉じた穴だけの塗り、開領域の無変更、囲みの直線閉鎖、実画素プレビューと取消を検証する。既存の色による塗りつぶしは別ツールとして保持する。
 
-ED-114.3 は `tests/editor/test_area_fill_workspace.py` と実HTTP・SQLiteのブラウザー試験で、部分置換のON/OFF、範囲外と候補属性、候補PNG・手描き3層の実データ、1回の履歴復元、再起動と保存出力を照合する。候補切断は新IDへ保存し、過去のマスクは履歴参照から復元する。SQLite書込失敗と古い編集要求はマスク・履歴・一時ファイル・操作ボタンの状態まで確認する。ED-106.4 は4K画像の抽出・走査をWorkerへ渡し、画面の応答と行単位の結果量を実ブラウザーで検証する。
+ED-114.3 は `tests/editor/test_area_fill_e2e.cjs` でモザイクと除外の閉領域バケツ・囲み塗りに「範囲内の既存処理を上書き」が表示されることと設定の保持を確認する。`tests/editor/test_area_fill_workspace.py` と実HTTP・SQLiteのブラウザー試験で、部分置換のON/OFF、範囲外と候補属性、候補PNG・手描き3層の実データ、1回の履歴復元、再起動と保存出力を照合する。候補切断は新IDへ保存し、過去のマスクは履歴参照から復元する。SQLite書込失敗と古い編集要求はマスク・履歴・一時ファイル・操作ボタンの状態まで確認する。ED-106.4 は4K画像の抽出・走査をWorkerへ渡し、画面の応答と行単位の結果量を実ブラウザーで検証する。
 
 ## 初回画像読込後のプロジェクト作成
 

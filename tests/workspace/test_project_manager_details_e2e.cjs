@@ -101,6 +101,8 @@ test("same-folder warning ignores detached browser sources and resolves active a
     await page.locator("#projectButton").click();
     await page.locator("#projectSourceAdd").click();
     await page.locator("#sameSourceDialog").waitFor();
+    assert.equal(await page.getByRole("button", { name: "現在のプロジェクトに追加", exact: true }).count(), 1);
+    assert.equal(await page.locator("#sameSourceWithoutProject").isVisible(), false);
     const choices = await page.locator("#sameSourceList button").allTextContents();
     assert.equal(choices.length, 1);
     assert.match(choices[0], /^other /);

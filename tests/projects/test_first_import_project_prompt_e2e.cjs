@@ -62,6 +62,46 @@ async function noPrompt(page) {
   assert.equal(await page.locator("#projectNameDialog").evaluate((dialog) => dialog.open), false);
 }
 
+test("same-folder path opens without another prompt and keeps the current workspace", async () => {
+  for (const active of [false, true]) await harness(async ({ page, state: server, add }) => {
+    if (active) {
+      add("previous.png");
+      server.project = { id: server.workspaceId, name: "Current", status: "working", imageCount: 1 };
+      await page.reload();
+    }
+    await page.evaluate(() => appStartup);
+    const path = "G:\\Pictures\\Selected";
+    const posts = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (request.method() === "POST" && /^\/api\/(projects?|folder)(\/|$)/.test(url.pathname)) posts.push(url.pathname);
+    });
+    await page.route("**/api/project/source-check", route => route.fulfill({ json: {
+      projects: [{ id: "existing", name: "Existing", status: "working", imageCount: 5 }],
+    } }));
+    await page.locator("#pickFolder").click();
+    await page.locator("#folderPath").fill(path);
+    await page.locator("#loadFolderButton").click();
+    await page.locator("#sameSourceDialog").waitFor();
+    assert.match(await page.locator("#sameSourceList").textContent(), /Existing/);
+    for (const id of ["sameSourceOpen", "sameSourceSeparate", "sameSourceCancel"]) {
+      assert.ok(await page.locator("#" + id).isVisible(), id);
+    }
+    const choice = page.locator("#sameSourceWithoutProject");
+    assert.equal(await choice.textContent(), active ? "現在のプロジェクトに追加" : "プロジェクトを作成せず開く");
+    await choice.click();
+    const ids = active ? ["imported-0", "imported-1"] : ["imported-0"];
+    await page.locator(`.gallery-item[data-id="${ids.at(-1)}"]`).waitFor();
+    await noPrompt(page);
+    assert.equal(await page.locator("#sameSourceDialog").isVisible(), false);
+    assert.deepEqual(posts, ["/api/project/source-check", "/api/folder"]);
+    assert.equal(server.requests[0].body.path, path);
+    assert.equal(server.requests[0].body.expectedProjectId, server.project?.id ?? null);
+    assert.deepEqual(await page.evaluate(() => state.images.map(image => image.id)), ids);
+    assert.equal(await page.evaluate(() => state.project?.id ?? null), active ? "imported-workspace" : null);
+  });
+});
+
 test("first path import offers project creation and preserves the imported workspace through retry and reload", { timeout: 60000 }, async () => {
   await harness(async ({ page, state }) => {
     await loadPath(page);

@@ -197,6 +197,9 @@ h2 { margin: 0 0 2px; font-size: 14px; } .muted { color: #98a2ad; font-size: 12p
 .overview-item img { display: block; width: calc(100% - 8px); aspect-ratio: 1; margin: 4px 4px 0; border-radius: 3px; object-fit: contain; background: #151719; }
 
 .modal-dialog { width: min(500px, calc(100vw - 32px)); max-height: min(720px, calc(100vh - 32px)); padding: 0; border: 1px solid #505965; border-radius: 6px; background: #24292f; color: #e7eaed; box-shadow: 0 18px 50px #000a; } .modal-dialog::backdrop { background: #0c0e11bb; } .dialog-body { display: grid; gap: 14px; margin: 0; padding: 18px; } .dialog-body h2 { font-size: 16px; } .dialog-body p { margin: 0; line-height: 1.5; } .mosaic-guideline-links { white-space: nowrap; } .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+#sameSourceDialog button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#sameSourceDialog .dialog-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+#sameSourceCancel { grid-column: -2 / -1; }
 .error-dialog { width: min(440px, calc(100vw - 32px)); } .error-dialog-copy { display: grid; gap: 3px; }
 #errorDialogCause { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
 .import-failures-dialog { width: min(680px, calc(100vw - 32px)); } .import-failures-list { max-height: min(45vh, 360px); margin: 0; padding-left: 24px; overflow: auto; overflow-wrap: anywhere; } .import-failures-list li { margin: 4px 0; }

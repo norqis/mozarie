@@ -175,6 +175,30 @@ class ProjectHttpCoverageTests(unittest.TestCase):
         self.assertFalse((self.source_dir / "source.png").exists())
         self.assertIsNone(self.state.workspace_store.project(project))
 
+    def test_same_folder_import_keeps_the_matching_project_intact(self) -> None:
+        def post(route, **payload):
+            status, _, body = self.request("POST", route, payload, authorized=True)
+            self.assertEqual(status, 200, body)
+            return json.loads(body)
+
+        original, image = self.create_and_load("Original")
+        post(f"/api/workspace/image/{image}", reviewed=True)
+        post("/api/project/close")
+        folder = str(self.source_dir)
+        matches = post("/api/project/source-check", path=folder)["projects"]
+        self.assertEqual([item["id"] for item in matches], [original])
+        temporary = post("/api/folder", path=folder, expectedProjectId=None)
+        self.assertIsNone(temporary["project"])
+        self.assertNotEqual(temporary["workspaceId"], original)
+        self.assertFalse(temporary["images"][0]["reviewed"])
+        post("/api/project/close")
+        current = post("/api/projects", name="Current")["project"]["id"]
+        added = post("/api/folder", path=folder, expectedProjectId=current)
+        self.assertEqual(added["project"]["id"], current)
+        self.assertEqual([item["relativePath"] for item in added["images"]], ["source.png"])
+        reopened = post("/api/project/open", projectId=original)
+        self.assertEqual([(item["id"], item["reviewed"]) for item in reopened["images"]], [(image, True)])
+
     def test_project_lifecycle_and_source_lookup_routes(self) -> None:
         first_id, image_id = self.create_and_load("First")
 

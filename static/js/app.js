@@ -820,8 +820,13 @@ function showSameSourceDialog(projects, { path = "", directoryHandle = null, cur
   sameSourceDirectoryHandle = directoryHandle;
   sameSourceCurrentSource = currentSource;
   sameSourceDirectoryProjectId = directoryProjectId;
-  $("#sameSourceSeparate").hidden = false;
-  $("#sameSourceSeparate").textContent = t(directoryHandle ? "project.sameSourceAddCurrent" : "project.sameSourceSeparate");
+  const separate = $("#sameSourceSeparate");
+  separate.dataset.i18n = directoryHandle ? "project.sameSourceAddCurrent" : "project.sameSourceSeparate";
+  separate.textContent = t(separate.dataset.i18n);
+  const withoutProject = $("#sameSourceWithoutProject");
+  withoutProject.hidden = Boolean(directoryHandle);
+  withoutProject.dataset.i18n = state.project?.id ? "project.sameSourceAddCurrent" : "project.sameSourceWithoutProject";
+  withoutProject.textContent = t(withoutProject.dataset.i18n);
   const list = $("#sameSourceList"); list.replaceChildren();
   for (const project of sameSourceProjects) {
     const item = document.createElement("li");
@@ -984,6 +989,10 @@ function bindEvents() {
   $("#sameSourceCancel").addEventListener("click", () => { if (!sameSourceBusy) $("#sameSourceDialog").close(); });
   $("#sameSourceDialog").addEventListener("cancel", (event) => { if (sameSourceBusy) event.preventDefault(); });
   $("#sameSourceOpen").addEventListener("click", () => { const project = sameSourceProjects.find((item) => item.id === sameSourceSelectedProjectId) || sameSourceProjects[0]; $("#sameSourceDialog").close(); if (project) void openProject(project); });
+  $("#sameSourceWithoutProject").addEventListener("click", () => {
+    $("#sameSourceDialog").close();
+    void loadFolder({ skipSameSourceWarning: true, path: sameSourcePath });
+  });
   $("#sameSourceSeparate").addEventListener("click", () => { void (async () => {
     if (!beginProjectOperation()) return;
     sameSourceBusy = true;
