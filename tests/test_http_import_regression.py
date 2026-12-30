@@ -213,7 +213,7 @@ class FolderLoadLoggingContractTests(unittest.TestCase):
 
                 status, payload = folder_request(mixed)
                 self.assertEqual(status, 200)
-                self.assertEqual([image["relativePath"] for image in payload["images"]], ["valid.png"])
+                self.assertEqual([image["relativePath"] for image in payload["images"]], ["kept.png", "valid.png"])
                 self.assertEqual(payload["importFailures"], [{"relativePath": "broken.png", "reason": "image_read_failed"}])
                 before_all_invalid = state.catalog_snapshot()
 
@@ -225,6 +225,7 @@ class FolderLoadLoggingContractTests(unittest.TestCase):
                 connection.close()
                 httpd.shutdown()
                 httpd.server_close()
+                thread.join(5)
 
     def test_binary_browser_import_keeps_later_valid_file_after_a_bad_upload(self) -> None:
         from http.server import ThreadingHTTPServer

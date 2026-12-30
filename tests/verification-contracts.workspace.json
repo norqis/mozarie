@@ -2262,6 +2262,7 @@
       "observation": "Bを読み込んだら、Aの無名作業を保持し、Bの画像を末尾に追加する。",
       "status": "automated",
       "testIds": [
+        "python:tests.test_http_import_regression.FolderLoadLoggingContractTests.test_folder_endpoint_returns_mixed_failures_and_all_invalid_failure_list",
         "python:tests.test_unnamed_folder_reload.UnnamedFolderReloadTests.test_same_folder_reload_and_second_folder_append_keep_manual_edits_and_history"
       ]
     },

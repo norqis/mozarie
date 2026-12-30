@@ -1,5 +1,7 @@
 # 自動テストの対応
 
+WS-123.1 の `test_http_import_regression.py` は実 HTTP で正常画像と破損画像を含むフォルダーを追加し、既存一覧の末尾に正常画像だけが加わり、破損画像が失敗一覧に出ることを確認する。続いて全件破損のフォルダーを指定しても追加済みの一覧を保持する。
+
 WS-123・WS-125・WS-126・WS-142 の `test_unnamed_folder_reload.py` と `workspace/test_project_catalog_lifecycle.py` は、無名作業への別フォルダー追加で作業ID、既存画像、候補、手描き、履歴を保持することを確認する。破損画像だけのフォルダーや SQLite の画像登録失敗では一覧を変更せず、失敗した取込元も残さない。再起動後は選択したフォルダーだけを読み込み、両方を逆順に再指定しても元の追加順と各画像の編集を復元する。
 
 SV-011.1 の `tests/gallery/test_catalog_reorder_e2e.cjs` はディレクトリ別連番の初期オフ、連番との有効状態の連動、保存準備失敗からの復帰を確認する。実Chromiumで同名の別フォルダー、同じフォルダーを再取得したハンドル、同一ハンドルを区別して送信する。さらに `test_browser_overwrite_restarts_numbering_per_actual_parent` は実HTTPで交互に並んだ画像を上書きし、両フォルダーに 01.png・02.png だけが残り、それぞれの画像バイト列が一致することを確認する。
