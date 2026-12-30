@@ -2135,10 +2135,11 @@
       "sourceIds": [
         "ED-106"
       ],
-      "observation": "手描きを連続確定しても、成功済みの変更範囲・レイヤーを次の保存へ累積させない。各ストロークの履歴と失敗時の再試行を保持し、複数回確定後の4Kドラッグも描画遅延の基準内に収める。",
+      "observation": "手描きを連続確定しても、成功済みの変更範囲・レイヤーを次の保存へ累積させない。永続履歴とローカル履歴のどちらでも、手描きモザイク・除外・除外消しゴムを新しい描画で再び有効にすると、描画範囲外の以前の筆跡も合成に反映する。各ストロークの履歴と失敗時の再試行を保持し、複数回確定後の4Kドラッグも描画遅延の基準内に収める。",
       "status": "automated",
       "testIds": [
         "python:tests.test_project_history_live_browser.LiveProjectHistoryBrowserTests.test_rapid_manual_strokes_keep_save_regions_local_and_history_exact",
+        "node:tests/editor/test_draft_residency_e2e.cjs::reactivating manual layers restores earlier pixels outside the new stroke in both history modes",
         "node:tests/test_mosaic_drag_performance_e2e.cjs::4K durable mosaic drag displays cropped worker previews within a gross latency budget"
       ]
     },

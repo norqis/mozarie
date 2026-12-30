@@ -101,6 +101,33 @@ async function toggleManual(page) {
   await page.locator('.candidate-row-manual-apply .candidate-toggle').click();
 }
 
+test("reactivating manual layers restores earlier pixels outside the new stroke in both history modes", async () => {
+  for (const durable of [false, true]) await withDrafts(async (page) => {
+    const oldPixel = () => page.evaluate(() => combinedCtx.getImageData(5, 5, 1, 1).data[3]);
+    async function paint(tool, x, y) {
+      await page.locator("#" + tool).click();
+      await page.locator("#brushSize").fill("10");
+      const point = await page.evaluate(({ x, y }) => {
+        const box = canvas.getBoundingClientRect();
+        return { x: box.left + state.view.x + x * state.view.scale, y: box.top + state.view.y + y * state.view.scale };
+      }, { x, y });
+      await page.mouse.click(point.x, point.y);
+      await settled(page);
+    }
+    for (const [role, tool, enabledAlpha] of [
+      ["apply", "brushTool", 255], ["exclude", "eraserTool", 0], ["exclude-erase", "excludeEraserTool", 255],
+    ]) {
+      if (role !== "apply") await paint(tool, 5, 5);
+      assert.equal(await oldPixel(), enabledAlpha);
+      await page.locator(`.candidate-row-manual-${role} .candidate-toggle`).click();
+      await settled(page);
+      assert.equal(await oldPixel(), 255 - enabledAlpha);
+      await paint(tool, 75, 55);
+      assert.equal(await oldPixel(), enabledAlpha, `${role} restores distant pixels with durable=${durable}`);
+    }
+  }, { durable });
+});
+
 test("cold durable draft visits release inactive PNGs and reload identical pixels", { timeout: 30000 }, () => withDrafts(async (page, control) => {
   for (let index = 1; index < 30; index += 1) await select(page, `draft-${index}`);
   assert.deepEqual(await page.evaluate(() => ({ drafts: [...state.drafts.keys()], revisions: [...state.workspaceDraftRevisions.keys()], statuses: state.maskStatus.size, masked: state.images.filter(imageHasMask).length })),

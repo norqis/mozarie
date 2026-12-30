@@ -490,7 +490,6 @@ function clearCandidateBlink({ clearRoles = true } = {}) {
 
 function syncCandidateBlinkTimer() {
   if (!state.blinkCandidateIds.size) { clearCandidateBlink({ clearRoles: false }); return; }
-  if (state.blinkOverlay) state.blinkOverlay.key = null;
   if (!state.blinkTimer) {
     state.blinkPhase = true;
     state.blinkTimer = setInterval(() => {
@@ -503,6 +502,8 @@ function syncCandidateBlinkTimer() {
 
 function setCandidateDisplayMode(ids, mode) {
   ids.forEach((id) => {
+    if (candidateDisplayMode(id) === mode) return;
+    if (state.blinkOverlay) state.blinkOverlay.key = null;
     if (mode === "off") { state.blinkCandidateIds.delete(id); state.blinkModes.delete(id); }
     else { state.blinkCandidateIds.add(id); state.blinkModes.set(id, mode); }
   });
@@ -1141,15 +1142,16 @@ function drawStroke(from, to, tool, size = Number($("#brushSize").value)) {
 
 function enableManualLayerForTool(tool) {
   if (["brush", "bucket"].includes(tool) && !state.manualEnabled) state.manualEnabled = true;
-  if (["eraser", "exclude_bucket"].includes(tool) && !state.manualExclusionEnabled) state.manualExclusionEnabled = true;
-  if (tool === "exclude_eraser" && !state.manualExclusionEraseEnabled) state.manualExclusionEraseEnabled = true;
+  else if (["eraser", "exclude_bucket"].includes(tool) && !state.manualExclusionEnabled) state.manualExclusionEnabled = true;
+  else if (tool === "exclude_eraser" && !state.manualExclusionEraseEnabled) state.manualExclusionEraseEnabled = true;
+  else return;
+  // Re-enabling a layer can reveal earlier strokes outside the new stroke's bounds.
+  invalidateMaskComposition();
 }
 
 function beginManualStroke(point) {
   if (!isProcessableImage(currentRecord()) || manualCanvasInputLocked()) return;
   const editorState = hasDurableHistory() ? historyEditorState() : null;
-  // Re-enabling a layer can reveal earlier strokes outside this brush's bounds.
-  if (state.tool === "brush" && editorState?.manualEnabled === false) invalidateMaskComposition();
   enableManualLayerForTool(state.tool);
   state.activeStroke = {
     tool: state.tool, size: Number($("#brushSize").value), points: [{ ...point }], paintedPointCount: 1, rollback: new Map(),
