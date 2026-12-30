@@ -1085,7 +1085,21 @@ function beginSaveSourcePreparation(imageIds, mode, deleteOriginal, format = "or
   return prepared;
 }
 
-async function numberingDirectoryGroups(preparation) {
+function numberingNativeFolders(imageIds, perDirectory) {
+  const selected = new Set(imageIds);
+  const folders = new Map();
+  for (const image of state.images) {
+    if (!selected.has(image.id) || image.sourceKind !== "filesystem" || !image.sourcePath) continue;
+    const parts = image.sourcePath.toLowerCase().split(/[\\/]/);
+    const key = perDirectory ? "" : parts.at(-1);
+    if (!folders.has(key)) folders.set(key, new Set());
+    folders.get(key).add(parts.at(-2));
+  }
+  if (perDirectory || (folders.size && imageIds.some((id) => folders.has(sourceAccessFor(id)?.fileHandle?.name?.toLowerCase())))) return folders;
+  return null;
+}
+
+async function prepareNumberingDirectories(preparation, numbering, folders, probes) {
   const parents = new Map();
   for (const image of state.images) {
     const item = preparation.get(image.id);
@@ -1095,9 +1109,38 @@ async function numberingDirectoryGroups(preparation) {
     parents.set(image.id, access.parentHandle);
   }
   const byHandle = await directoryHandleGroups(parents.values());
-  const groups = {};
-  for (const [id, parent] of parents) groups[id] = byHandle.get(parent);
-  return groups;
+  const candidates = new Map();
+  const paths = new Map();
+  numbering.directoryGroups = {};
+  for (const [id, parent] of parents) {
+    const group = byHandle.get(parent);
+    numbering.directoryGroups[id] = group;
+    if (!folders.size) continue;
+    if (nativeParentPaths.has(parent)) paths.set(group, nativeParentPaths.get(parent));
+    if (candidates.has(group)) continue;
+    const key = numbering.perDirectory ? "" : sourceAccessFor(id).fileHandle.name.toLowerCase();
+    if (folders.get(key)?.has(parent.name.toLowerCase())) candidates.set(group, { parent, id });
+  }
+  for (const [group, { parent, id: imageId }] of candidates) {
+    const path = paths.get(group);
+    if (path) {
+      (numbering.directoryParents ??= {})[group] = path;
+      continue;
+    }
+    // Browser handles hide absolute paths. The server checks this empty directory only during prepare.
+    await ensureParentPermission(parent, preparation.get(imageId).parentPermission);
+    const id = crypto.randomUUID();
+    const name = ".mozarie-" + id;
+    try {
+      await parent.getDirectoryHandle(name);
+      throw codedError("save_write_failed");
+    } catch (error) {
+      if (error.name !== "NotFoundError") throw error;
+    }
+    await parent.getDirectoryHandle(name, { create: true });
+    probes.push({ parent, name });
+    (numbering.directoryProbes ??= {})[group] = { name: parent.name, id };
+  }
 }
 
 async function preparedRequest(result) {
@@ -1831,7 +1874,8 @@ async function startApplyFromDialog(event) {
   const mode = selectedSaveMode();
   const copy = mode === "copy";
   let sourcePreparation = null;
-  const groupParents = !copy && numbering?.perDirectory;
+  const folders = !copy && numbering && numberingNativeFolders(capturedImageIds, numbering.perDirectory);
+  const groupParents = Boolean(folders);
   const beginPreparation = () => { sourcePreparation = beginSaveSourcePreparation(capturedImageIds, mode, copy && $("#deleteOriginal").checked, selectedApplyOutputFormat(), filenames, groupParents); };
   if (!copy && (!numbering || groupParents)) beginPreparation();
   const removeSaved = $("#applyRemoveSaved").checked;
@@ -1850,8 +1894,13 @@ async function startApplyFromDialog(event) {
     }
     if (numbering) {
       if (copy && !await ensureDirectoryStructurePreference($("#applyPreserveDirectoryStructure"))) return;
-      if (groupParents && sourcePreparation.size) numbering.directoryGroups = await numberingDirectoryGroups(sourcePreparation);
-      prepared = await api("/api/save/prepare", { method: "POST", body: JSON.stringify({ imageIds: capturedImageIds, divisor: Number($("#applyDivisor").value), suffix, deleteOriginal: false, copyToDefault: copy, format, keepMetadata: $("#applyKeepMetadata").checked, numbering, collectConflicts: true }) });
+      const probes = [];
+      try {
+        if (groupParents && sourcePreparation.size) await prepareNumberingDirectories(sourcePreparation, numbering, folders, probes);
+        prepared = await api("/api/save/prepare", { method: "POST", body: JSON.stringify({ imageIds: capturedImageIds, divisor: Number($("#applyDivisor").value), suffix, deleteOriginal: false, copyToDefault: copy, format, keepMetadata: $("#applyKeepMetadata").checked, numbering, collectConflicts: true }) });
+      } finally {
+        await Promise.all(probes.map(({ parent, name }) => parent.removeEntry(name)));
+      }
       if (copy) assertNoSaveConflicts(prepared.conflicts || []);
       filenames = new Map(prepared.entries.map((entry) => [entry.imageId, entry.outputFilename]));
       if (!copy && !sourcePreparation) beginPreparation();

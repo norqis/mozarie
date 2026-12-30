@@ -195,7 +195,6 @@ sealed class DesktopHost : Form
             || !message.TryGetValue("id", out id) || !Guid.TryParseExact(id as string, "D", out uuid))
             return;
 
-        string reply = serializer.Serialize(new { type, id });
         try
         {
             string parent = ImageParent(args);
@@ -204,11 +203,11 @@ sealed class DesktopHost : Form
                 var handle = core.Environment.CreateWebFileSystemDirectoryHandle(
                     parent, CoreWebView2FileSystemHandlePermission.ReadWrite);
                 if (Trusted(core.Source))
-                    core.PostWebMessageAsJson(reply, new List<object> { handle });
+                    core.PostWebMessageAsJson(serializer.Serialize(new { type, id, parent }), new List<object> { handle });
                 return;
             }
         }
         catch (Exception) { /* Unsupported runtime or inaccessible file: use ordinary drop. */ }
-        if (Trusted(core.Source)) core.PostWebMessageAsJson(reply);
+        if (Trusted(core.Source)) core.PostWebMessageAsJson(serializer.Serialize(new { type, id }));
     }
 }

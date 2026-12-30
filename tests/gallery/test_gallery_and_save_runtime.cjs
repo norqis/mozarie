@@ -135,6 +135,8 @@ async function galleryInteractions() {
 
   const retryPreview = element(); const retryNotice = element(); const retryCard = element({ ".thumbnail-error": retryNotice }); retryPreview.closest = () => retryCard;
   retryPreview.dataset.src = "retry-thumb"; runtime.loadThumbnail(retryPreview); retryPreview.onerror();
+  assert.equal(retryNotice.hidden, true, "the first failure is retried silently");
+  retryPreview.onerror();
   assert.equal(retryNotice.hidden, false, "a failed thumbnail is visibly marked on its own card");
   assert.equal(retryNotice.getAttribute("role"), "button", "the thumbnail retry is keyboard-accessible");
   retryNotice.onclick({ preventDefault() {}, stopPropagation() {} });

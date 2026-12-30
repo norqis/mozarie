@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import sqlite3
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 import uuid
@@ -55,6 +56,51 @@ class NumberedFilenameTests(unittest.TestCase):
             with self.assertRaises(ClientError) as error:
                 numbered_filenames(records, {**settings, **invalid})
             self.assertEqual(error.exception.error_code, "input_invalid")
+
+    def test_directory_numbering_matches_browser_and_native_parents_before_overwrite(self):
+        with tempfile.TemporaryDirectory() as root:
+            left, right = [Path(root) / side / "album" for side in ("left", "right")]
+            marker = str(uuid.uuid4())
+            for parent in (left, right):
+                parent.mkdir(parents=True)
+            (left / f".mozarie-{marker}").mkdir()
+            other = right / f".mozarie-{marker}"
+            other.touch()
+            records = [SimpleNamespace(image_id=str(i), relative_path=f"album/{i}.png", edited_filename=None,
+                                       path=(parent or Path(root)) / f"{i}.png",
+                                       source_kind="filesystem" if parent else "session")
+                       for i, parent in enumerate([None, right, left, None, None])]
+            settings = {"digits": 2, "placement": "only", "perDirectory": True,
+                        "directoryGroups": {"0": 0, "3": 1, "4": 0}}
+            probe = {"name": "album", "id": marker}
+            for extra in [
+                {"directoryParents": {"0": left.as_posix().upper(), "1": str(Path(root) / "album")}},
+                {"directoryProbes": {"0": probe}},
+                {"directoryProbes": {"0": probe, "1": {"name": "album", "id": str(uuid.uuid4())}}},
+            ]:
+                with self.subTest(extra=extra):
+                    names = numbered_filenames(records, {**settings, **extra})
+                    self.assertEqual(list(names.values()), ["01.png", "01.png", "02.png", "01.png", "03.png"])
+            other.unlink()
+            other.mkdir()
+            with self.assertRaises(ClientError) as error:
+                numbered_filenames(records, {**settings, "directoryProbes": {"0": probe}})
+            self.assertEqual(error.exception.error_code, "output_name_conflict")
+
+    def test_mixed_numbering_rejects_duplicate_original_even_when_renamed(self):
+        parent = Path.cwd()
+        records = [SimpleNamespace(image_id="a", relative_path="album/original.png", edited_filename="edited.png",
+                                   source_kind="session"),
+                   SimpleNamespace(image_id="b", relative_path="original.png", edited_filename=None,
+                                   source_kind="filesystem", path=parent / "original.png")]
+        for separate in (True, False):
+            settings = {"digits": 2, "placement": "prefix", "perDirectory": separate,
+                        "directoryGroups": {"a": 0}, "directoryParents": {"0": str(parent)}}
+            with self.assertRaises(ClientError) as error:
+                numbered_filenames(records, settings)
+            self.assertEqual(error.exception.error_code, "output_name_conflict")
+            self.assertEqual(list(numbered_filenames(records, settings, copy_to_default=True).values()),
+                             ["01_edited.png", "01_original.png" if separate else "02_original.png"])
 
     def test_positions_use_edited_basename_and_requested_format(self):
         records = [SimpleNamespace(image_id="b", relative_path="folder/original.png", edited_filename="edited.png"),
@@ -366,6 +412,23 @@ class CatalogOrderAndSaveTests(unittest.TestCase):
 
     def test_browser_overwrite_restarts_numbering_per_actual_parent(self):
         self.run_numbering_browser("browser-directories")
+
+    def check_mixed_overwrite(self, folder, mode):
+        originals = [self.state.images[key].path.read_bytes() for key in self.state.order]
+        dropped = folder / "new.png"
+        with Image.new("RGB", (8, 8), "purple") as image:
+            image.save(dropped)
+        self.run_numbering_browser(mode, str(dropped))
+        for index, data in enumerate(originals, 1):
+            self.assertEqual((self.fixture.source / f"{index:02d}.png").read_bytes(), data)
+
+    def test_mixed_directory_numbering_continues_after_file_drop(self):
+        self.check_mixed_overwrite(self.fixture.source, "mixed-webview")
+
+    def test_mixed_directory_numbering_cleans_up_browser_probes(self):
+        other = self.fixture.root / "other" / self.fixture.source.name
+        other.mkdir(parents=True)
+        self.check_mixed_overwrite(other, "mixed-browser")
 
     def test_live_reorder_and_numbering_copy_and_overwrite_use_the_applied_order(self):
         self.state.name_current_project("Numbered browser project")

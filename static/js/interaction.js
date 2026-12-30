@@ -769,13 +769,15 @@ async function collectImportHandle(handle, relativePath, parentHandle, rootHandl
   return true;
 }
 
+const nativeParentPaths = new WeakMap();
+
 async function attachNativeDropParents(snapshots) {
   const webview = window.chrome?.webview;
   if (!webview?.postMessageWithAdditionalObjects) return;
   const pending = new Map();
   function receive(event) {
     if (event.data?.type !== "mozarie-drop") return;
-    pending.get(event.data.id)?.(event.additionalObjects?.[0]);
+    pending.get(event.data.id)?.(event);
     pending.delete(event.data.id);
   }
   webview.addEventListener("message", receive);
@@ -787,16 +789,18 @@ async function attachNativeDropParents(snapshots) {
       const { file, handle } = snapshot;
       if (handle?.kind !== "file" || !(file instanceof File) || file.name !== handle.name || !isSupportedImageFile(file)) return;
       try {
-        const parent = await new Promise((resolve) => {
+        const event = await new Promise((resolve) => {
           const id = crypto.randomUUID();
           pending.set(id, resolve);
           webview.postMessageWithAdditionalObjects({ type: "mozarie-drop", id }, [file]);
         });
+        const parent = event?.additionalObjects?.[0];
         if (parent?.kind !== "directory") return;
         const resolved = await parent.getFileHandle(file.name);
         if (await resolved.isSameEntry(handle)) {
           snapshot.handle = resolved;
           snapshot.parentHandle = parent;
+          if (event.data.parent) nativeParentPaths.set(parent, event.data.parent);
         }
       } catch {
         // Keep the original drop handle and let save request the folder if needed.

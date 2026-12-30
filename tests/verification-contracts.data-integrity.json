@@ -114,9 +114,10 @@
       "sourceIds": [
         "DI-006"
       ],
-      "observation": "通過した400画像のサムネイルが表示される",
+      "observation": "400件の一覧を順に見ると全件のサムネイルが表示される。画像一覧では一瞬で通過したカードの取得を省き、スクロール中も表示が続くカードや停止後のカードを読み込む",
       "status": "automated",
       "testIds": [
+        "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::overview skips passing thumbnails while loading visible cards during and after scrolling",
         "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::four-hundred-image traversal loads thumbnails lazily and does not review unseen images"
       ]
     },
@@ -169,9 +170,10 @@
       "sourceIds": [
         "DI-008"
       ],
-      "observation": "失敗要求が再試行で増え続けない",
+      "observation": "失敗要求が再試行で増え続けない。サムネイルの自動再試行は1回に限る",
       "status": "automated",
       "testIds": [
+        "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::overview retries transient thumbnail errors once and ignores superseded requests",
         "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::missing originals and failed thumbnails stay local and recover only on explicit retry"
       ]
     },
@@ -248,9 +250,11 @@
       "sourceIds": [
         "DI-009c"
       ],
-      "observation": "失敗カードだけが再試行可能な表示になり、再試行後は画像を表示する",
+      "observation": "サムネイルは初回失敗時に自動で1回再試行し、再び失敗したカードだけに手動再試行を表示する。手動再試行に成功すると画像を表示する",
       "status": "automated",
       "testIds": [
+        "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::overview retries transient thumbnail errors once and ignores superseded requests",
+        "node:tests/gallery/test_gallery_and_save_runtime.cjs::gallery and save interactions > gallery selection filters and navigation",
         "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::missing originals and failed thumbnails stay local and recover only on explicit retry"
       ]
     },
@@ -259,9 +263,10 @@
       "sourceIds": [
         "DI-009c"
       ],
-      "observation": "他カードと次の正常な原画像の選択は止まらない",
+      "observation": "古い要求の失敗は更新後のサムネイルに反映せず、他カードと次の正常な原画像の選択は止まらない",
       "status": "automated",
       "testIds": [
+        "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::overview retries transient thumbnail errors once and ignores superseded requests",
         "node:tests/test_data_integrity_catalog_contracts_e2e.cjs::missing originals and failed thumbnails stay local and recover only on explicit retry"
       ]
     },
