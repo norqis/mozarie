@@ -187,6 +187,46 @@ test("shortcut switches align after key inputs and preserve remapped disabled bi
   await page.keyboard.press("Shift+Q"); await page.waitForFunction(() => state.tool === "bucket");
 });
 
+test("Space and Shift+Space survive shortcut registration and reload without capturing text input", { timeout: 60000 }, async () => {
+  const bindings = [["compareView", "Space"], ["mosaicPreview", "Shift+Space"]];
+  const input = action => page.locator(`[data-shortcut-action="${action}"]`);
+  await page.locator("#settingsButton").click();
+  await page.locator("#settingsTabShortcuts").click();
+  for (const [action, key] of bindings) {
+    await input(action).press(key);
+    assert.equal(await input(action).inputValue(), key);
+  }
+  await page.locator("#settingsSaveButton").click();
+  await page.waitForFunction(() => state.settings.shortcuts.bindings.compareView === "Space"
+    && state.settings.shortcuts.bindings.mosaicPreview === "Shift+Space");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.evaluate(() => appStartup);
+  await page.locator('.gallery-item[data-id="sample"]').click();
+  await page.waitForFunction(() => state.currentId === "sample" && state.currentImage && !currentImageActionPending());
+  await page.locator("#settingsButton").click();
+  await page.locator("#settingsTabShortcuts").click();
+  for (const [action, key] of bindings) assert.equal(await input(action).inputValue(), key);
+  await closeSettings();
+
+  const compare = page.locator("#compareViewButton");
+  const preview = page.locator("#mosaicPreviewButton");
+  await page.locator("#pickFolder").click();
+  const path = page.locator("#folderPath");
+  await path.fill("A");
+  await path.press("Space");
+  await path.press("Shift+Space");
+  assert.equal(await path.inputValue(), "A  ");
+  assert.equal(await compare.getAttribute("aria-pressed"), "false");
+  assert.equal(await preview.getAttribute("aria-pressed"), "true");
+  await path.press("Escape");
+  await page.locator("#editorCanvas").focus();
+  await page.keyboard.press("Space");
+  assert.equal(await compare.getAttribute("aria-pressed"), "true");
+  assert.equal(await preview.getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Shift+Space");
+  assert.equal(await preview.getAttribute("aria-pressed"), "false");
+});
+
 test("saved global shortcut switch disables and restores real tool keys after reload", { timeout: 60000 }, async () => {
   await page.locator("#settingsButton").click();
   await page.locator("#settingsTabShortcuts").click();
