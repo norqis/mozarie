@@ -426,7 +426,7 @@ ED-114.3 は `tests/editor/test_area_fill_workspace.py` と実HTTP・SQLiteの�
 
 ## 初回画像読込後のプロジェクト作成
 
-WS-012.2・WS-011.3 は `tests/projects/test_first_import_project_prompt_e2e.cjs` で、パス・ファイル・フォルダー・ドロップの入口、取得できるフォルダー名、作成・取消・Esc・空取込・部分失敗・再試行を操作する。内部の再接続・復元処理は作成確認を開かず、作成は現在のworkspaceを昇格し、既存画像と履歴を維持する。実Windows画面は表示せず、選択結果を外部境界のfixtureで渡す。
+WS-012.2・WS-011.3 は `tests/projects/test_first_import_project_prompt_e2e.cjs` で、パス・ファイル・フォルダー・ドロップの入口、取得できるフォルダー名、作成・取消・Esc・空取込・部分失敗・再試行を操作する。再試行で作成に成功したら、ダイアログの `close` イベント後にタイトルが「名前を付けて保存」に戻ることを確認する。内部の再接続・復元処理は作成確認を開かず、作成は現在のworkspaceを昇格し、既存画像と履歴を維持する。実Windows画面は表示せず、選択結果を外部境界のfixtureで渡す。
 
 同じWS-011.3・WS-012.2を tests/test_first_import_project_live_browser.py でも検証する。実HTTP・SQLiteと実ファイル／フォルダーハンドルで昇格し、再読込・元に戻す・やり直す・プロジェクト再開後の元画像、画像ID、順序、マスクPNG、履歴を照合する。作成確認中の同一一覧再取得は許容し、別の画像一覧へ変わった場合は作成を中止する。
 
