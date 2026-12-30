@@ -81,8 +81,12 @@ test("first path import offers project creation and preserves the imported works
     await page.locator("#errorDialogClose").click();
     assert.equal(await page.locator("#projectNameInput").inputValue(), "Edited project name");
     assert.equal(await page.locator("#projectNameConfirm").textContent(), "作成する");
+    await page.locator("#projectNameDialog").evaluate(dialog => {
+      dialog.addEventListener("close", () => { window.projectNameDialogClosed = true; }, { once: true });
+    });
     await page.locator("#projectNameConfirm").click();
-    await page.waitForFunction(() => state.project?.name === "Edited project name" && !state.projectOperationPending);
+    await page.waitForFunction(() => window.projectNameDialogClosed &&
+      state.project?.name === "Edited project name" && !state.projectOperationPending);
     assert.deepEqual(await page.evaluate(() => state.images.map((image) => image.id)), ids);
     assert.equal(await page.locator("#projectNameTitle").textContent(), "名前を付けて保存");
     await page.reload();
