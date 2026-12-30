@@ -1029,13 +1029,13 @@ function paintStrokeOnContexts(addContext, exclusionContext, exclusionEraseConte
     return;
   }
   const points = [from, to];
-  paintOpaqueBrush(addContext, exclusionContext, points, size, 0, roi || strokeDirtyRoi(points, size));
+  // Local history replays after the masks resize but before the source canvas changes.
+  paintOpaqueBrush(addContext, exclusionContext, points, size, 0, roi || strokeDirtyRoi(points, size, addContext.canvas));
 }
 
-function strokeDirtyRoi(points, size) {
+function strokeDirtyRoi(points, size, bounds = originalCanvas) {
   if (!points?.length || !state.currentImage) return null;
-  // Local history replays after the masks resize but before the source canvas changes.
-  const { width, height } = addCanvas;
+  const { width, height } = bounds;
   const radius = size / 2 + 1;
   let left = points[0].x; let right = points[0].x; let top = points[0].y; let bottom = points[0].y;
   for (const point of points) { left = Math.min(left, point.x); right = Math.max(right, point.x); top = Math.min(top, point.y); bottom = Math.max(bottom, point.y); }

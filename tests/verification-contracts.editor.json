@@ -1196,7 +1196,7 @@
       "sourceIds": [
         "ED-085"
       ],
-      "observation": "操作後にUndoボタン → 現在画像の直前1操作を戻す",
+      "observation": "操作後にUndoボタン → 現在画像の直前1操作を戻す。手描きのプレビュー更新が完了してもモザイク表示はONのままで、Ctrl+Zで直前の編集を戻せる",
       "status": "automated",
       "testIds": [
         "node:tests/test_editor_masks_behavior.cjs::editor masks, fill, candidates, and history",

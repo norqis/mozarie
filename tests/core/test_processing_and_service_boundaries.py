@@ -466,7 +466,7 @@ class HttpCoverageTests(unittest.TestCase):
                     handler.path = path
                     handler._read_json_body = Mock(return_value=payload)
                     handler.do_POST()
-        state.set_root.assert_called_once_with("C:/images", expected_project_id=None, expected_catalog_generation=0)
+        state.set_root.assert_called_once_with("C:/images", new_project_name=None, expected_project_id=None, expected_catalog_generation=0)
         state.clear_catalog.assert_called_once()
         state.start_detection.assert_called_once_with([], .5, 1, fluid_color_fill=(False, 26))
         state.clear_masks.assert_called_once_with([])

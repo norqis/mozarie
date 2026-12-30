@@ -12,7 +12,7 @@ test("project Ctrl+Z flushes the durable edit and keeps browser history canvases
     page = await context.newPage();
     await page.goto(fixture.url, { waitUntil: "domcontentloaded" });
     await page.locator('.gallery-item[data-id="sample"]').click();
-    await page.waitForFunction(() => state.currentId === "sample" && state.currentImage);
+    await page.waitForFunction(() => state.currentId === "sample" && state.mosaicSourceId && !state.mosaicWorkerBusy && !state.mosaicPreviewRequested);
     await page.evaluate(() => {
       const nativeFetch = window.fetch;
       const project = { id: "fixture-project", status: "working" };
@@ -48,6 +48,8 @@ test("project Ctrl+Z flushes the durable edit and keeps browser history canvases
       completeManualStroke();
     });
     await page.waitForFunction(() => window.__projectHistoryFixture.writes >= 3 && !document.querySelector("#undoButton").disabled);
+    await page.waitForFunction(() => !state.mosaicPreviewRequested && !state.mosaicWorkerBusy && !state.mosaicPending);
+    assert.equal(await page.locator("#mosaicPreviewButton").getAttribute("aria-pressed"), "true", "the brush preview remains enabled before undo");
     const afterStroke = await page.evaluate(() => ({
       localHistory: state.history.length,
       historyBases: [historyAddCanvas, historyExclusionCanvas, historyExclusionEraseCanvas].map((canvas) => [canvas.width, canvas.height]),

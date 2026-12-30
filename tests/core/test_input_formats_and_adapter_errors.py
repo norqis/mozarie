@@ -428,7 +428,7 @@ class HttpBranchTests(unittest.TestCase):
                     handler.path = path
                     handler._read_json_body = lambda payload=payload: payload
                     handler.do_POST()
-        state.set_root.assert_called_once_with("C:/images", expected_project_id=None, expected_catalog_generation=0)
+        state.set_root.assert_called_once_with("C:/images", new_project_name=None, expected_project_id=None, expected_catalog_generation=0)
         state.start_apply.assert_called_once()
 
     def test_post_route_optional_user_choices_take_their_enabled_paths(self) -> None:

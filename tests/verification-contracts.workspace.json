@@ -740,7 +740,7 @@
       "sourceIds": [
         "WS-038"
       ],
-      "observation": "編集中画像へ戻り、その編集を保持する",
+      "observation": "手描きのプレビュー更新後もモザイク表示はONのままで、一覧や別画像から編集中画像へ戻ると手描きの画素と履歴が保持される",
       "status": "automated",
       "testIds": [
         "node:tests/test_workspace_contract_browser.cjs::returning to an edited image restores its manual pixels and history"
