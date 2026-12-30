@@ -40,6 +40,33 @@ async function pressTool(action, tool, id) {
   assert.equal(await page.locator(`#${id}`).getAttribute("aria-pressed"), "true");
   assert.equal(await page.evaluate(() => document.activeElement.id), "editorCanvas", "tool shortcuts keep canvas focus, including fill popovers");
 }
+async function cycleTool(action, [, tool, id]) {
+  await pressTool(action, tool, id);
+  const boundary = ["boundary", "polygon", "boundary_brush"].includes(tool);
+  const fill = tool === "bucket" || tool === "exclude_bucket";
+  const menu = page.locator("#boundaryModeMenu");
+  const tolerance = page.locator("#bucketToleranceControl");
+  assert.equal(await menu.isVisible(), boundary, tool + " boundary menu");
+  assert.equal(await tolerance.isVisible(), fill, tool + " color tolerance");
+  if (!boundary && !fill) return;
+  const anchor = page.locator(boundary ? "#boundaryTool" : "#" + id);
+  assert.equal(await anchor.getAttribute("aria-expanded"), "true");
+  const button = await anchor.boundingBox();
+  const panel = await (boundary ? menu : tolerance).boundingBox();
+  assert.ok(panel.y >= button.y + button.height && Math.abs(panel.x - button.x) < 2, tool + " opens below its own button");
+  if (boundary) {
+    assert.deepEqual(await menu.locator('button[aria-pressed="true"]:visible').evaluateAll(items => items.map(item => item.id)), [id]);
+    const selected = await menu.locator("#" + id).evaluate(item => {
+      const rect = item.getBoundingClientRect();
+      const center = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      const other = item.parentElement.querySelector('button[aria-pressed="false"]');
+      return item.contains(center) && getComputedStyle(item).backgroundColor !== getComputedStyle(other).backgroundColor;
+    });
+    assert.ok(selected, tool + " is unobstructed and highlighted");
+  } else {
+    assert.ok(await page.locator("#bucketTolerance").isVisible());
+  }
+}
 async function closeSettings() {
   await page.locator("#settingsCloseButton").click();
   await page.waitForFunction(() => !document.querySelector("#settingsDialog").open && document.activeElement.id === "settingsButton");
@@ -52,14 +79,15 @@ test("toolbar shortcuts select every drawing mode and cycle each group in visibl
     else { await page.locator(`#${entry[2]}`).click(); assert.equal(await page.evaluate(() => state.tool), entry[1]); }
   }
   for (const entry of [...mosaicTools, mosaicTools[0]]) {
-    await pressTool("cycleMosaicTool", entry[1], entry[2]);
+    await cycleTool("cycleMosaicTool", entry);
   }
   for (const entry of [...exclusionTools, exclusionTools[0]]) {
-    await pressTool("cycleExclusionTool", entry[1], entry[2]);
+    await cycleTool("cycleExclusionTool", entry);
   }
   // Both cross-group directions always start at the first brush.
-  await pressTool("mosaicFill", "bucket", "bucketTool");
-  await pressTool("cycleExclusionTool", "eraser", "eraserTool");
+  await pressTool("mosaicEnclose", "area_enclose", "mosaicEncloseTool");
+  await cycleTool("cycleMosaicTool", mosaicTools[4]);
+  await cycleTool("cycleExclusionTool", exclusionTools[0]);
   await pressTool("exclusionEraser", "exclude_eraser", "excludeEraserTool");
   await pressTool("cycleMosaicTool", "brush", "brushTool");
   await page.locator("#excludeEraserTool").click(); await page.keyboard.press("Q");
@@ -78,6 +106,7 @@ test("toolbar shortcuts select every drawing mode and cycle each group in visibl
   await page.keyboard.up("q");
   await page.keyboard.down("w");
   assert.equal(await page.evaluate(() => state.tool), "eraser");
+  assert.equal(await page.locator("#bucketToleranceControl").isVisible(), false);
   await page.keyboard.down("w");
   assert.equal(await page.evaluate(() => state.tool), "eraser", "held W never advances twice");
   await page.keyboard.up("w");
@@ -185,6 +214,46 @@ test("shortcut switches align after key inputs and preserve remapped disabled bi
   await closeSettings();
   await page.keyboard.press("Q"); assert.equal(await page.evaluate(() => state.tool), "brush");
   await page.keyboard.press("Shift+Q"); await page.waitForFunction(() => state.tool === "bucket");
+});
+
+test("Space and Shift+Space survive shortcut registration and reload without capturing text input", { timeout: 60000 }, async () => {
+  const bindings = [["compareView", "Space"], ["mosaicPreview", "Shift+Space"]];
+  const input = action => page.locator(`[data-shortcut-action="${action}"]`);
+  await page.locator("#settingsButton").click();
+  await page.locator("#settingsTabShortcuts").click();
+  for (const [action, key] of bindings) {
+    await input(action).press(key);
+    assert.equal(await input(action).inputValue(), key);
+  }
+  await page.locator("#settingsSaveButton").click();
+  await page.waitForFunction(() => state.settings.shortcuts.bindings.compareView === "Space"
+    && state.settings.shortcuts.bindings.mosaicPreview === "Shift+Space");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.evaluate(() => appStartup);
+  await page.locator('.gallery-item[data-id="sample"]').click();
+  await page.waitForFunction(() => state.currentId === "sample" && state.currentImage && !currentImageActionPending());
+  await page.locator("#settingsButton").click();
+  await page.locator("#settingsTabShortcuts").click();
+  for (const [action, key] of bindings) assert.equal(await input(action).inputValue(), key);
+  await closeSettings();
+
+  const compare = page.locator("#compareViewButton");
+  const preview = page.locator("#mosaicPreviewButton");
+  await page.locator("#pickFolder").click();
+  const path = page.locator("#folderPath");
+  await path.fill("A");
+  await path.press("Space");
+  await path.press("Shift+Space");
+  assert.equal(await path.inputValue(), "A  ");
+  assert.equal(await compare.getAttribute("aria-pressed"), "false");
+  assert.equal(await preview.getAttribute("aria-pressed"), "true");
+  await path.press("Escape");
+  await page.locator("#editorCanvas").focus();
+  await page.keyboard.press("Space");
+  assert.equal(await compare.getAttribute("aria-pressed"), "true");
+  assert.equal(await preview.getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Shift+Space");
+  assert.equal(await preview.getAttribute("aria-pressed"), "false");
 });
 
 test("saved global shortcut switch disables and restores real tool keys after reload", { timeout: 60000 }, async () => {

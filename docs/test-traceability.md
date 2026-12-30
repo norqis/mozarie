@@ -223,11 +223,12 @@ node --test tests/test_verification_contracts.cjs
 
 | 利用者が確認する挙動 | 自動テスト |
 | --- | --- |
-| 全描画ツールの個別キー、Q/Wの左右順・グループ移動・長押し抑止、塗りつぶしポップアップ後のフォーカス | `tests/test_toolbar_shortcuts_e2e.cjs` の `toolbar shortcuts select every drawing mode and cycle each group in visible order` |
+| SD-076.1 全描画ツールの個別キー、Q/Wの左右順・グループ移動・長押し抑止、キャンバスのフォーカス維持。巡回時は境界3種類の選択表示とモザイク・除外の色許容パネルを各ボタンの下で確認し、別ツールへの移動やQからWへの切替で閉じることを検証 | `tests/test_toolbar_shortcuts_e2e.cjs` の `toolbar shortcuts select every drawing mode and cycle each group in visible order` |
 | 1/2枚表示・全体表示・反転・モザイク表示・Undo/Redo | 同ファイルの `toolbar view fit flip preview and history shortcuts perform their visible actions` |
 | 操作別と全体のOFF、入力中・ダイアログ・処理中・閲覧専用・無効ボタン・画像切替・描画中の抑止 | 同ファイルの `toolbar shortcuts obey per-action global focus modal busy and disabled controls` |
 | 全体スイッチのOFFを保存・再読込するとQがツールを切り替えず、ONで再保存すると切り替わる | 同ファイルの `saved global shortcut switch disables and restores real tool keys after reload` |
 | キー欄の右側のON/OFFスイッチ、右端揃え・下線・交互背景、Tab移動、変更と再読み込み | 同ファイルの `shortcut switches align after key inputs and preserve remapped disabled bindings after reload` |
+| SD-076.1 設定画面でSpaceとShift+Spaceを登録・保存し、再読み込み後にそれぞれ比較表示とモザイクプレビューを操作する。パス入力中は両方とも空白を入力し、表示を変えない | 同ファイルの `Space and Shift+Space survive shortcut registration and reload without capturing text input` |
 | 廃止ツールの割当を含む旧設定でもモザイク筆の独自キーを保持し、既存操作の有効状態を維持。新キーの衝突時は未使用キーをOFFで追加し、重複保存を拒否 | `tests.test_config.SettingsTests.test_toolbar_shortcuts_defaults_are_complete_unique_and_round_trip`、`test_toolbar_shortcuts_migrate_without_claiming_custom_keys` |
 
 ## 設定・ブラウザー取り込みの回帰境界

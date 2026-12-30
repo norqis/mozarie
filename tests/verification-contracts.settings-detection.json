@@ -1737,10 +1737,11 @@
       "sourceIds": [
         "SD-076"
       ],
-      "observation": "有効な登録キーで対応操作を実行する",
+      "observation": "有効な登録キーで対応操作を実行する。SpaceとShift+Spaceを別々に登録して保存・再読込すると、編集画面では各操作が発動し、文字入力中は空白を入力できる。Q/W巡回中は各ボタンの下で境界3種類の選択やモザイク・除外の色許容を確認できる。別ツールに移ると該当メニューが閉じ、QからWに切り替えても操作を続けられる。",
       "status": "automated",
       "testIds": [
         "node:tests/test_settings_actions_e2e.cjs::SD-076 shortcut performs the visible action only while its action switch is enabled",
+        "node:tests/test_toolbar_shortcuts_e2e.cjs::Space and Shift+Space survive shortcut registration and reload without capturing text input",
         "node:tests/test_toolbar_shortcuts_e2e.cjs::toolbar shortcuts select every drawing mode and cycle each group in visible order",
         "node:tests/test_toolbar_shortcuts_e2e.cjs::toolbar view fit flip preview and history shortcuts perform their visible actions"
       ]
