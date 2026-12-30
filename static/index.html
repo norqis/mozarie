@@ -450,8 +450,39 @@
         <p class="fixed-note" data-i18n="settings.shortcutHint">キー欄を選択して、割り当てたいキーを押してください。</p>
       </section>
       <section id="settingsPanelConfirm" class="settings-panel" role="tabpanel" aria-labelledby="settingsTabConfirm" data-settings-panel="confirm" hidden>
-        <label class="choice-row"><input id="confirmClearMasks" type="checkbox"><span data-i18n="confirm.clearMasks">モザイククリア</span></label><label class="choice-row"><input id="confirmClearCatalog" type="checkbox"><span data-i18n="confirm.clearCatalog">一覧をクリア</span></label><label class="choice-row"><input id="confirmRemoveImage" type="checkbox"><span data-i18n="confirm.removeImage">元画像を削除</span></label><label class="choice-row"><input id="confirmCandidateDelete" type="checkbox"><span data-i18n="confirm.candidateDelete">候補を削除</span></label><label class="choice-row"><input id="confirmCandidateRoleDelete" type="checkbox"><span data-i18n="confirm.candidateRoleDelete">候補を全削除</span></label><label class="choice-row"><input id="confirmOverwriteSource" type="checkbox"><span data-i18n="confirm.overwriteSource">元画像を上書き</span></label><label class="choice-row"><input id="confirmDeleteSourceAfterCopy" type="checkbox"><span data-i18n="confirm.deleteSourceAfterCopy">コピー後に元画像を削除</span></label>
-        <label class="choice-row"><input id="confirmExitApp" type="checkbox"><span data-i18n="confirm.exitApp">アプリを終了</span></label>
+        <p id="confirmationHelp" data-i18n="settings.confirmationHelp">チェックした操作は、実行前に確認画面を表示します。チェックを外すと、確認せずに実行します。</p>
+        <label class="choice-row"><input id="confirmClearMasks" type="checkbox" aria-describedby="confirmationHelp"><span data-i18n="confirm.clearMasks">モザイククリア</span>
+          <span class="confirmation-state ask" aria-hidden="true" data-i18n="settings.askFirst">確認する</span>
+          <span class="confirmation-state skip" aria-hidden="true" data-i18n="settings.skipConfirmation">確認しない</span>
+        </label>
+        <label class="choice-row"><input id="confirmClearCatalog" type="checkbox" aria-describedby="confirmationHelp"><span data-i18n="confirm.clearCatalog">一覧をクリア</span>
+          <span class="confirmation-state ask" aria-hidden="true" data-i18n="settings.askFirst">確認する</span>
+          <span class="confirmation-state skip" aria-hidden="true" data-i18n="settings.skipConfirmation">確認しない</span>
+        </label>
+        <label class="choice-row"><input id="confirmRemoveImage" type="checkbox" aria-describedby="confirmationHelp"><span data-i18n="confirm.removeImage">元画像を削除</span>
+          <span class="confirmation-state ask" aria-hidden="true" data-i18n="settings.askFirst">確認する</span>
+          <span class="confirmation-state skip" aria-hidden="true" data-i18n="settings.skipConfirmation">確認しない</span>
+        </label>
+        <label class="choice-row"><input id="confirmCandidateDelete" type="checkbox" aria-describedby="confirmationHelp"><span data-i18n="confirm.candidateDelete">候補を削除</span>
+          <span class="confirmation-state ask" aria-hidden="true" data-i18n="settings.askFirst">確認する</span>
+          <span class="confirmation-state skip" aria-hidden="true" data-i18n="settings.skipConfirmation">確認しない</span>
+        </label>
+        <label class="choice-row"><input id="confirmCandidateRoleDelete" type="checkbox" aria-describedby="confirmationHelp"><span data-i18n="confirm.candidateRoleDelete">候補を全削除</span>
+          <span class="confirmation-state ask" aria-hidden="true" data-i18n="settings.askFirst">確認する</span>
+          <span class="confirmation-state skip" aria-hidden="true" data-i18n="settings.skipConfirmation">確認しない</span>
+        </label>
+        <label class="choice-row"><input id="confirmOverwriteSource" type="checkbox" aria-describedby="confirmationHelp"><span data-i18n="confirm.overwriteSource">元画像を上書き</span>
+          <span class="confirmation-state ask" aria-hidden="true" data-i18n="settings.askFirst">確認する</span>
+          <span class="confirmation-state skip" aria-hidden="true" data-i18n="settings.skipConfirmation">確認しない</span>
+        </label>
+        <label class="choice-row"><input id="confirmDeleteSourceAfterCopy" type="checkbox" aria-describedby="confirmationHelp"><span data-i18n="confirm.deleteSourceAfterCopy">コピー後に元画像を削除</span>
+          <span class="confirmation-state ask" aria-hidden="true" data-i18n="settings.askFirst">確認する</span>
+          <span class="confirmation-state skip" aria-hidden="true" data-i18n="settings.skipConfirmation">確認しない</span>
+        </label>
+        <label class="choice-row"><input id="confirmExitApp" type="checkbox" aria-describedby="confirmationHelp"><span data-i18n="confirm.exitApp">アプリを終了</span>
+          <span class="confirmation-state ask" aria-hidden="true" data-i18n="settings.askFirst">確認する</span>
+          <span class="confirmation-state skip" aria-hidden="true" data-i18n="settings.skipConfirmation">確認しない</span>
+        </label>
       </section>
       <section id="settingsPanelInfo" class="settings-panel" role="tabpanel" aria-labelledby="settingsTabInfo" data-settings-panel="info" hidden>
         <dl class="settings-info-list"><dt data-i18n="settings.version">バージョン</dt><dd class="settings-version-row"><span id="settingsVersion">-</span><button id="checkUpdateButton" type="button" data-i18n="update.check">更新を確認</button></dd><dt>GitHub</dt><dd><a href="https://github.com/norqis/mozarie" target="_blank" rel="noreferrer">norqis/mozarie</a></dd><dt data-i18n="settings.license">ライセンス</dt><dd>MIT</dd></dl><output id="updateStatus" class="dialog-result" aria-live="polite"></output>

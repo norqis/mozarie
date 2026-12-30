@@ -326,7 +326,11 @@ class Job:
     def progress_snapshot(self) -> dict[str, Any]:
         """Capture scalar progress without copying the job's growing results."""
         active_elapsed = 0.0
-        preparing_models = self.preparing_models > 0 and self.state in {"running", "pausing", "paused"}
+        phase = ""
+        if self.preparing_models > 0 and self.state in {"running", "pausing", "paused"}:
+            phase = "preparing_models"
+        elif self.kind == "detect" and self.state == "running" and not self.cancel_requested and self.processed >= self.total > 0:
+            phase = "saving_detection" if self.publication_started else "finalizing_masks"
         if self.started_at is not None:
             active_elapsed = max(0.0, (self.paused_at or self.ended_at or time.time()) - self.started_at - self.paused_seconds)
         return {
@@ -335,7 +339,7 @@ class Job:
             "total": self.total,
             "completed": self.completed,
             "processed": self.processed,
-            "current": "" if preparing_models else self.current,
+            "current": "" if phase else self.current,
             "errorCode": self.error_code,
             "params": public_error_params(self.error_code, self.params),
             "startedAt": self.started_at,
@@ -347,7 +351,7 @@ class Job:
             "_completionCount": len(self._completion_events),
             "activeCount": self.active_count,
             "parallelism": self.parallelism,
-            "phase": "preparing_models" if preparing_models else "",
+            "phase": phase,
             "cancelRequested": self.cancel_requested,
         }
 

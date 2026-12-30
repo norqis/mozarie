@@ -116,6 +116,46 @@ async function withHeldDetection(run) {
   }
 }
 
+test("SD-148 detection replaces the last filename through mask calculation, saving and catalog refresh", { timeout: 60000 }, async () => {
+  await withHeldDetection(async (page, fixture) => {
+    const current = page.locator("#processingCurrent");
+    const job = await page.evaluate(() => api("/api/job"));
+    let phase = "detecting";
+    await page.route("**/api/job", (route) => route.fulfill({
+      json: { ...job, phase, current: "last.png", processed: phase === "detecting" ? 1 : job.total },
+    }));
+    await page.getByText("last.png", { exact: true }).waitFor();
+    for (const [next, label, canCancel] of [
+      ["finalizing_masks", /^(適用範囲を計算中|Calculating mask coverage)$/, true],
+      ["saving_detection", /^(検出結果と履歴を保存中|Saving detection results and history)$/, false],
+    ]) {
+      phase = next;
+      await page.waitForFunction((expected) => state.processing?.phase === expected, phase);
+      assert.match(await current.textContent(), label);
+      assert.equal(await page.locator("#processingProgress").evaluate((bar) => bar.value), job.total);
+      assert.equal(await page.locator("#processingPauseButton").isDisabled(), true);
+      assert.equal(await page.locator("#processingCancelButton").isEnabled(), canCancel);
+    }
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route("**/api/images", async (route) => { await held; await route.continue(); });
+    const images = page.waitForRequest("**/api/images");
+    fixture.finishDetection();
+    await page.unroute("**/api/job");
+    await images;
+    try {
+      assert.match(await current.textContent(), /^(画像一覧を更新中|Refreshing image list)$/);
+      assert.equal(await page.locator("#processingPauseButton").isDisabled(), true);
+      assert.equal(await page.locator("#processingCancelButton").isDisabled(), true);
+      assert.equal(await page.locator("#processingProgress").evaluate((bar) => bar.value), job.total);
+    } finally {
+      release();
+    }
+    await page.locator("#processingDialog").waitFor({ state: "hidden" });
+    assert.equal(await page.locator("#detectAllButton").isEnabled(), true);
+  });
+});
+
 test("SD-057 SD-058 pause and resume preserve the same detection job and visible progress", { timeout: 60000 }, async () => {
   await withHeldDetection(async (page) => {
     const before = await page.evaluate(() => ({ total: state.processing.total, imageIds: [...state.processing.imageIds] }));

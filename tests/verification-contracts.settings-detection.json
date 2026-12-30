@@ -81,9 +81,10 @@
       "sourceIds": [
         "SD-007"
       ],
-      "observation": "確認の項目だけが表示され、タブの選択表示が移る",
+      "observation": "確認の項目だけが表示され、タブの選択表示が移る。全8項目でチェックありは「確認する」、なしは「確認しない」と表示し、保存後も選択と表示が一致する",
       "status": "automated",
       "testIds": [
+        "node:tests/test_settings_dialog_e2e.cjs::confirmation rows describe the current choice before and after saving",
         "node:tests/test_settings_dialog_e2e.cjs::SD-007 confirm tab exclusively exposes its panel"
       ]
     },
@@ -962,9 +963,11 @@
       "sourceIds": [
         "SD-148"
       ],
-      "observation": "実際のモデル準備中は画像名を隠してモデル準備中と表示し、推論開始後も進捗画面を維持する。候補公開前でも進捗は1/NからN/Nへ進み、処理中の画像名と残り時間を表示する",
+      "observation": "実際のモデル準備中は画像名を隠してモデル準備中と表示し、推論開始後も進捗画面を維持する。候補公開前でも進捗は1/NからN/Nへ進み、処理中の画像名と残り時間を表示する。全画像の推論後はN/Nを維持し、画像名を「適用範囲を計算中」「検出結果と履歴を保存中」「画像一覧を更新中」の順に切り替える",
       "status": "automated",
       "testIds": [
+        "node:tests/test_detection_progress_ui.cjs::SD-148 detection replaces the last filename through mask calculation, saving and catalog refresh",
+        "python:tests.test_server.MozarieTests.test_detection_reports_finalizing_and_saving_before_publishing_results",
         "node:tests/test_detection_progress_ui.cjs::SD-148 detection progress shows staged work and locks pause only while publication is pending",
         "python:tests.test_server.MozarieTests.test_detection_staging_reports_every_success_before_atomic_publication",
         "python:tests.test_server.MozarieTests.test_detection_staging_reports_processed_without_publishing_on_failure",
@@ -977,9 +980,12 @@
       "sourceIds": [
         "SD-148"
       ],
-      "observation": "公開までは完了ID・候補一覧を増やさず、全件推論済みの公開待ち状態では一時停止を無効表示にして、取消は公開開始まで使える",
+      "observation": "公開までは完了ID・候補一覧を増やさず、全件推論後は一時停止を無効にする。適用範囲の計算中は取消でき、保存開始から画像一覧の更新中までは取消できない。計算中に取り消すと検出結果を破棄し、エラーを出さずにキャンセルとして終了する",
       "status": "automated",
       "testIds": [
+        "python:tests.test_server.MozarieTests.test_detection_cancel_during_mask_finalization_discards_results",
+        "node:tests/test_detection_progress_ui.cjs::SD-148 detection replaces the last filename through mask calculation, saving and catalog refresh",
+        "python:tests.test_server.MozarieTests.test_detection_reports_finalizing_and_saving_before_publishing_results",
         "node:tests/test_detection_progress_ui.cjs::SD-059 SD-148.2 cancel is sent once and stays visibly pending until terminal acknowledgement",
         "node:tests/test_detection_progress_ui.cjs::SD-148 detection progress shows staged work and locks pause only while publication is pending",
         "python:tests.test_server.MozarieTests.test_detection_staging_reports_every_success_before_atomic_publication",

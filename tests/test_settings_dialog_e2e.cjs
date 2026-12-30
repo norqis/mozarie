@@ -28,6 +28,30 @@ async function withSettingsPage(run) {
   }
 }
 
+test("confirmation rows describe the current choice before and after saving", { timeout: 60000 }, async () => {
+  await withSettingsPage(async (page) => {
+    await page.locator("#settingsTabConfirm").click();
+    const panel = page.locator("#settingsPanelConfirm");
+    const rows = panel.locator("label");
+    const choices = rows.locator(".confirmation-state:visible");
+    assert.equal(await rows.count(), 8);
+    assert.deepEqual(await choices.allTextContents(), Array(8).fill("確認する"));
+    for (let i = 0; i < 8; i += 2) await rows.nth(i).click();
+    assert.deepEqual(await choices.allTextContents(), Array(4).fill(["確認しない", "確認する"]).flat());
+    await page.locator('[data-settings-tab="general"]').click();
+    await page.locator("#settingsLanguage").selectOption("en");
+    await page.locator("#settingsSaveButton").click();
+    await page.waitForFunction(() => state.settings.general.language === "en");
+    await page.reload();
+    await page.evaluate(async () => { await appStartup; });
+    await page.locator("#settingsButton").click();
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.locator("#settingsTabConfirm").click();
+    assert.deepEqual(await choices.allTextContents(), Array(4).fill(["Don't ask", "Ask first"]).flat());
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+  });
+});
+
 test("desktop exit waits for confirmation and saved preference before closing", { timeout: 60000 }, async () => {
   await withSettingsPage(async (page, fixture) => {
     await page.locator("#settingsTabConfirm").click();
