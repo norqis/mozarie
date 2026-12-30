@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import uuid
+from concurrent.futures import CancelledError
 from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -389,12 +390,12 @@ class DetectionMixin:
                 for _index, _record, candidates in staged.values():
                     self._discard_candidates(candidates)
                 return
-            if control is not None and control.cancel_requested.is_set():
-                if history_group: self.workspace_store.finish_history_group(history_group, failed=True)
-                self._cancel_job(job_generation, catalog_generation)
-                for _index, _record, candidates in staged.values():
-                    self._discard_candidates(candidates)
-                return
+
+            def check_cancelled() -> None:
+                if control is not None and control.cancel_requested.is_set():
+                    raise CancelledError
+
+            check_cancelled()
             if len(staged) != len(records):
                 raise ClientError("検出結果を公開できませんでした。", "catalog_changed")
 
@@ -403,7 +404,8 @@ class DetectionMixin:
                 for _image_id, image_lock in sorted(locks):
                     stack.enter_context(image_lock)
                 with self.lock:
-                    if ((control is not None and (control.cancel_requested.is_set() or control.failed.is_set()))
+                    check_cancelled()
+                    if ((control is not None and control.failed.is_set())
                             or not self._job_is_current(job_generation, catalog_generation)
                             or any(self.images.get(record.image_id) is not record for record in records)):
                         raise ClientError("フォルダを再読み込みしたため、検出結果を破棄しました。", "catalog_changed")
@@ -425,6 +427,7 @@ class DetectionMixin:
                     # failed move cleans both already-final files and pending
                     # files from the same run.
                     for record in records:
+                        check_cancelled()
                         for candidate in staged[record.image_id][2]:
                             if candidate.mask_path.name.startswith(".mozarie-pending-"):
                                 final_path = self.cache_dir / record.image_id / f"{candidate.candidate_id}.png"
@@ -434,18 +437,22 @@ class DetectionMixin:
                     # again with every image lock held directly before the
                     # durable state is prepared.
                     for record in records:
+                        check_cancelled()
                         self._assert_record_stat_matches(record)
-                    states = [
-                        (record.image_id, expected_revisions[record.image_id], expected_revisions[record.image_id] + 1,
-                         combined[record.image_id], self._effective_mask_for_candidates(record.image_id, combined[record.image_id]))
-                        for record in records
-                    ]
+                    states = []
+                    for record in records:
+                        check_cancelled()
+                        image_id = record.image_id
+                        revision = expected_revisions[image_id]
+                        effective = self._effective_mask_for_candidates(image_id, combined[image_id])
+                        states.append((image_id, revision, revision + 1, combined[image_id], effective))
                     # All state-changing paths use catalogue lock -> workspace
                     # transaction.  Acquiring the catalogue lock before the
                     # prepared write avoids waiting on another edit that holds
                     # that lock while it writes SQLite.
                     with self.lock:
-                        if ((control is not None and (control.cancel_requested.is_set() or control.failed.is_set()))
+                        check_cancelled()
+                        if ((control is not None and control.failed.is_set())
                                 or not self._job_is_current(job_generation, catalog_generation)
                                 or any(self.images.get(record.image_id) is not record for record in records)
                                 or any(self._candidate_revision(record.image_id) != expected_revisions[record.image_id] for record in records)):
@@ -455,6 +462,7 @@ class DetectionMixin:
                         # cancellation that would report discarded results
                         # after they have become durable.
                         self.job.publication_started = True
+                        self._publish_job_snapshot_unchecked()
                         try:
                             pending = self.workspace_store.prepare_detection_states(
                                 states, history_group=history_group,
@@ -475,6 +483,7 @@ class DetectionMixin:
                 except Exception:
                     for _index, _record, candidates in staged.values():
                         self._discard_candidates(candidates)
+                    staged.clear()
                     raise
                 for record in records:
                     for candidate in previous[record.image_id]:
@@ -493,7 +502,10 @@ class DetectionMixin:
                 if history_group: self.workspace_store.finish_history_group(history_group, failed=True)
                 for _index, _record, candidates in staged.values():
                     self._discard_candidates(candidates)
-            self._fail_job(exc, job_generation, catalog_generation)
+            if isinstance(exc, CancelledError):
+                self._cancel_job(job_generation, catalog_generation)
+            else:
+                self._fail_job(exc, job_generation, catalog_generation)
         finally:
             if initial_preparation_pending:
                 self._set_detection_model_preparation(False, job_generation, catalog_generation)

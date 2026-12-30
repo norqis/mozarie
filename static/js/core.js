@@ -344,6 +344,9 @@ function processingCurrentPath(job) {
   if (job.kind === "detect" && job.phase === "preparing_request") return t("processing.preparingDetection");
   if (job?.kind !== "detect") return job?.current || "";
   if (job.phase === "preparing_models" && ["running", "pausing", "paused"].includes(job.state)) return t("processing.preparingModels");
+  if (job.phase === "finalizing_masks") return t("processing.finalizingMasks");
+  if (job.phase === "saving_detection") return t("processing.savingDetection");
+  if (job.phase === "refreshing_images") return t("processing.refreshingImages");
   const imageIds = job.imageIds || [];
   const completedIds = new Set(job.completedImageIds || []);
   const targetIds = new Set(imageIds);
@@ -369,10 +372,11 @@ function showProcessing(processing) {
   const cancelling = Boolean(current.cancelRequested || state.detectCancelRequested || state.importSession?.cancelled);
   const detectionPublicationPending = current.kind === "detect" && current.state === "running"
     && Number(current.processed) >= Number(current.total);
-  const detectionRequestPending = current.kind === "detect" && current.phase === "preparing_request";
+  const controlsLocked = cancelling || (current.kind === "detect"
+    && ["preparing_request", "saving_detection", "refreshing_images"].includes(current.phase));
   $("#processingPauseButton").textContent = t(current.state === "paused" ? "apply.resume" : "apply.pause");
-  $("#processingPauseButton").disabled = detectionRequestPending || current.state === "pausing" || cancelling || detectionPublicationPending;
-  $("#processingCancelButton").disabled = detectionRequestPending || cancelling;
+  $("#processingPauseButton").disabled = controlsLocked || current.state === "pausing" || detectionPublicationPending;
+  $("#processingCancelButton").disabled = controlsLocked;
   showModalFromInvoker(modal);
 }
 

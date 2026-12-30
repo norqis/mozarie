@@ -246,6 +246,10 @@ DI-240.1 は `tests/workspace/test_import_lookup_cost.py` で、100件・10,000�
 一般設定の検証・保存は、検出ダイアログの取消し後も保存済みの対象を使うことを確認します。
 SD-001.1 は `tests/test_settings_dialog_e2e.cjs` で、画面の高さが900pxと500pxのときに設定の全6タブを切り替え、ショートカット一覧のスクロールとタブ列・フッターの縦位置の維持を確認する。
 
+SD-007.1 は `tests/test_settings_dialog_e2e.cjs` で、設定の「確認」全8項目について、チェックありは「確認する」、なしは「確認しない」と表示され、保存後も選択と表示が一致することを確認する。
+
+SD-148.1・SD-148.2 は `tests/test_server.py` で、全画像の推論後に適用範囲の計算と保存の進捗を順に通知し、保存完了まで完了IDを公開しないことを確認する。SD-148.2 では、適用範囲の計算中に取り消すと検出結果を破棄し、エラーを出さずにキャンセルとして終了することも確認する。`tests/test_detection_progress_ui.cjs` では、N/Nのまま画像名が「適用範囲を計算中」「検出結果と履歴を保存中」「画像一覧を更新中」に切り替わり、一時停止は全段階で無効、取消は計算中のみ可能で保存開始から無効になることを確認する。
+
 除外の強制適用の既定値は、`tests/test_settings_dialog_e2e.cjs` の `exclusion force default persists and controls untouched images` で、OFF保存・再読込後とON再保存後に、それぞれ未編集の画像へ反映されることを確認する。
 
 設定保存・初期化では保存先の存在や書込み可否を検査しない。`test_settings_save_validates_once_without_probing_output_directory` は更新の検証が一度で、既存の原子的書込みだけが一時ファイルを作ることを確認する。`test_settings_reset_removes_override_without_probing_output_directory` は初期化時に保存先への試し書きを行わないことを確認する。実保存とフォルダー選択時の検証は維持する。

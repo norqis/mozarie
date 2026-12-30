@@ -1991,6 +1991,7 @@ function isTerminalDetection(job, previous) {
 
 async function finishDetectionJob(job) {
   const invoker = modalInvokers.get($("#processingDialog"));
+  if (state.processing?.kind === "detect") showProcessing({ ...job, phase: "refreshing_images" });
   const generation = ++state.imageGeneration;
   const catalogEpoch = state.catalogEpoch;
   const keepCurrent = state.currentId;
@@ -2016,11 +2017,14 @@ async function finishDetectionJob(job) {
   state.handledDetectionStartedAt = job.startedAt;
   state.detectionTargetIds = [];
   state.detectCancelRequested = false;
-  closeProcessing();
-  if (keepCurrent && state.images.some((image) => image.id === keepCurrent)) {
-    await selectImage(keepCurrent, true, { saveCurrentDraft: false });
+  try {
+    if (keepCurrent && state.images.some((image) => image.id === keepCurrent)) {
+      await selectImage(keepCurrent, true, { saveCurrentDraft: false });
+    }
+    renderCatalogViews();
+  } finally {
+    closeProcessing();
   }
-  renderCatalogViews();
   return invoker;
 }
 

@@ -2972,6 +2972,94 @@ class MozarieTests(unittest.TestCase):
             detect_image.assert_not_called()
             self.assertEqual(state.job.state, "cancelled")
 
+    def test_detection_reports_finalizing_and_saving_before_publishing_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            Image.new("RGB", (16, 16), "white").save(Path(directory) / "source.png")
+            state = self.new_state()
+            image_id = state.set_root(directory)[0]["id"]
+            pending = state.cache_dir / image_id / ".mozarie-pending-fresh.png"
+            final = pending.with_name("fresh.png")
+            moving, allow_move = threading.Event(), threading.Event()
+            saving, allow_save = threading.Event(), threading.Event()
+            replace, open_file = os.replace, Path.open
+
+            def detect_image(*_args, **_kwargs):
+                pending.parent.mkdir(parents=True, exist_ok=True)
+                Image.fromarray(self._mask(16, 16)).save(pending)
+                return [Candidate("fresh", "penis", .9, pending, source="target")]
+
+            def move_mask(src, dst):
+                if src == pending:
+                    moving.set()
+                    self.assertTrue(allow_move.wait(THREAD_TIMEOUT))
+                return replace(src, dst)
+
+            def read_mask(path, *args, **kwargs):
+                if path == final:
+                    saving.set()
+                    self.assertTrue(allow_save.wait(THREAD_TIMEOUT))
+                return open_file(path, *args, **kwargs)
+
+            with patch.object(state, "_require_supported_gpu"), \
+                    patch.object(state, "_ensure_models", return_value=DetectionModels(target=object())), \
+                    patch.object(state, "_detect_image", side_effect=detect_image), \
+                    patch.object(os, "replace", new=move_mask), patch.object(Path, "open", new=read_mask):
+                state.start_detection([])
+                try:
+                    for reached, release, phase in (
+                        (moving, allow_move, "finalizing_masks"),
+                        (saving, allow_save, "saving_detection"),
+                    ):
+                        self.assertTrue(reached.wait(THREAD_TIMEOUT))
+                        snapshot = state.job_snapshot()
+                        self.assertEqual((snapshot["state"], snapshot["phase"], snapshot["current"]), ("running", phase, ""))
+                        self.assertEqual((snapshot["processed"], snapshot["completedImageIds"]), (1, []))
+                        release.set()
+                finally:
+                    allow_move.set()
+                    allow_save.set()
+                    join_thread(state.worker_thread)
+            done = state.job_snapshot()
+            self.assertEqual((done["state"], done["phase"], done["completedImageIds"]), ("complete", "", [image_id]))
+
+    def test_detection_cancel_during_mask_finalization_discards_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("first.png", "second.png"):
+                Image.new("RGB", (16, 16), "white").save(Path(directory) / name)
+            state = self.new_state()
+            image_ids = [item["id"] for item in state.set_root(directory)]
+            masks = [state.cache_dir / image_id / "fresh.png" for image_id in image_ids]
+            opened = []
+            open_image = Image.open
+
+            def detect_image(models, record, *_args, **_kwargs):
+                pending = state.cache_dir / record.image_id / ".mozarie-pending-fresh.png"
+                pending.parent.mkdir(parents=True, exist_ok=True)
+                Image.fromarray(self._mask(16, 16)).save(pending)
+                return [Candidate("fresh", "penis", .9, pending, source="target")]
+
+            def cancel_on_first_mask(path, *args, **kwargs):
+                if path in masks:
+                    opened.append(path)
+                    if len(opened) == 1:
+                        state.request_cancel()
+                return open_image(path, *args, **kwargs)
+
+            with patch.object(state, "_require_supported_gpu"), \
+                    patch.object(state, "_ensure_models", return_value=DetectionModels(target=object())), \
+                    patch.object(state, "_detect_image", side_effect=detect_image), \
+                    patch.object(Image, "open", new=cancel_on_first_mask):
+                state.start_detection([])
+                join_thread(state.worker_thread)
+            snapshot = state.job_snapshot()
+            self.assertEqual(snapshot["state"], "cancelled")
+            self.assertEqual(snapshot["completedImageIds"], [])
+            self.assertEqual(opened, masks[:1])
+            self.assertFalse(any(path.exists() for path in masks))
+            with state.workspace_store._connect() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM history_groups").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM candidates").fetchone()[0], 0)
+
     def test_detection_rejects_cancel_after_publication_starts_and_completes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
