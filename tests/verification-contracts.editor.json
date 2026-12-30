@@ -18,6 +18,7 @@
       "observation": "モザイク筆で左ドラッグ → 通過した円形ブラシ範囲に描画中からモザイクを追加する",
       "status": "automated",
       "testIds": [
+        "node:tests/test_editor_basic_tools_e2e.cjs::basic editor tools keep their pixel-layer contracts > ED-001 repeated strokes keep preview colors stable at brush edges and over existing mosaic",
         "node:tests/test_editor_basic_tools_e2e.cjs::basic editor tools keep their pixel-layer contracts > ED-001 drag adds mosaic only along the circular brush sweep",
         "node:tests/test_editor_brush_padding_e2e.cjs::brush boundaries survive candidate padding preview transitions > brush cancels padding without retaining the expanded contour outside its circle"
       ]
@@ -2122,7 +2123,7 @@
       "sourceIds": [
         "ED-084"
       ],
-      "observation": "モザイク・除外の一括検出範囲または適用範囲をONにして画像を切り替える → 切替先の候補と手描き範囲が同じ方式で点滅する。空画像ではタイマーを止め設定を保持し、読込失敗は元の表示を維持する。OFF・個別表示・一覧クリアも区別する。個別候補の表示OFF・処理OFF・削除・役割の一括削除でも一括の表示設定を消さず、次画像と戻った画像へ引き継ぐ。重なりの色と除外後の適用範囲が比較表示・反転・拡大・手描き中も正しい位置に表示される",
+      "observation": "モザイク・除外の一括検出範囲または適用範囲をONにして画像を切り替える → 切替先の候補と手描き範囲が同じ方式で点滅する。空画像ではタイマーを止め設定を保持し、読込失敗は元の表示を維持する。OFF・個別表示・一覧クリアも区別する。個別候補の表示OFF・処理OFF・削除・役割の一括削除でも一括の表示設定を消さず、次画像と戻った画像へ引き継ぐ。重なりの色と除外後の適用範囲が比較表示・反転・拡大・手描き中も正しい位置に表示される。検出範囲と適用範囲の混在時も含め、自動候補同士や手描きと自動候補が重なっても同色は濃くならず、異色はモザイク、除外の順に一度ずつ重ねる。縮小して小数位置に移動した表示でも、同じ形の候補に手描き範囲を重ねたときに輪郭の濃さが変わらない。",
       "status": "automated",
       "testIds": [
         "node:tests/editor/test_range_display_navigation_e2e.cjs::range blink pixels preserve overlap, effective masks, transforms and manual edits across images",

@@ -275,7 +275,6 @@ test("range blink pixels preserve overlap, effective masks, transforms and manua
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    await page.route("**/api/workspace/manual/*", route => route.request().method() === "GET" ? route.fulfill({ json: { draft: null, manualRevision: 0 } }) : route.continue());
     await page.addInitScript(controlRangeClock);
     const { settings } = await (await context.request.get(fixture.url + "/api/settings")).json();
     Object.assign(settings.display, { apply_color: "#ff0000", exclude_color: "#0000ff", overlay_opacity: .5, mosaic_preview: false });
@@ -288,7 +287,14 @@ test("range blink pixels preserve overlap, effective masks, transforms and manua
         paint.clearRect(0, 0, 256, 128); paint.fillRect(x, 0, width, 128);
         return image.toDataURL().split(",")[1];
       };
-      return { source: strip(0, 256), apply: strip(20, 100), exclude: strip(80, 100), second: strip(120, 50) };
+      return { source: strip(0, 256), apply: strip(20, 100), exclude: strip(80, 100),
+        apply2: strip(55, 55), exclude2: strip(90, 20), second: strip(120, 50) };
+    });
+    await page.route("**/api/workspace/manual/*", route => {
+      if (route.request().method() !== "GET") return route.continue();
+      const draft = new URL(route.request().url()).pathname.endsWith("/second")
+        ? { candidateRevision: 1, add: "data:image/png;base64," + assets.second, exclusion: "", exclusionErase: "" } : null;
+      return route.fulfill({ json: { draft, manualRevision: 0 } });
     });
     const png = (route, key) => route.fulfill({ contentType: "image/png", body: Buffer.from(assets[key], "base64") });
     await page.route("**/api/image/*", route => png(route, "source"));
@@ -297,9 +303,12 @@ test("range blink pixels preserve overlap, effective masks, transforms and manua
       return png(route, image === "second" ? "second" : role);
     });
     await page.route("**/api/candidates/*", route => {
-      const roles = route.request().url().endsWith("/second") ? ["apply"] : ["apply", "exclude"];
-      const candidates = roles.map(role => ({ id: role, role, enabled: true, forced: true, expandPx: 0,
-        labelToken: role === "apply" ? "penis" : "hand", source: role === "apply" ? "target" : "hand_exclusion", refinement: null, confidence: .9, color: "#ff0000" }));
+      const ids = route.request().url().endsWith("/second") ? ["apply"] : ["apply", "exclude", "apply2", "exclude2"];
+      const candidates = ids.map(id => {
+        const role = id.replace("2", "");
+        return { id, role, enabled: true, forced: true, expandPx: 0,
+          labelToken: role === "apply" ? "penis" : "hand", source: role === "apply" ? "target" : "hand_exclusion", refinement: null, confidence: .9, color: "#ff0000" };
+      });
       return route.fulfill({ json: { candidates, candidateRevision: 1 } });
     });
     await page.goto(fixture.url, { waitUntil: "domcontentloaded" });
@@ -320,10 +329,12 @@ test("range blink pixels preserve overlap, effective masks, transforms and manua
           const py = state.view.y + 64 * state.view.scale;
           return [...ctx.getImageData(Math.floor(px), Math.floor(py), 1, 1).data];
         };
-        const pixels = [40, 100, 150, 220].map(x => sample(x, compare ? comparePaneBounds()[1].offset : 0));
+        const pixels = [40, 100, 150, 220, 65].map(x => sample(x, compare ? comparePaneBounds()[1].offset : 0));
         if (compare) pixels.push(sample(40, 0));
         return pixels;
       }, { flip, compare, on });
+      // At x=65 two automatic apply masks overlap. At x=100 both pairs overlap.
+      expected.push(expected[0]);
       if (compare) expected.push(black);
       expected.forEach((rgb, i) => assert.ok([...rgb, 255].every((v, c) => Math.abs(actual[i][c] - v) <= 1),
         `${label}: sample ${i} expected ${rgb}, got ${actual[i]}`));
@@ -333,6 +344,10 @@ test("range blink pixels preserve overlap, effective masks, transforms and manua
     await check("detection", [red, overlap, blue, black]);
     await check("blink off", [black, black, black, black], { on: false });
     await check("blink on", [red, overlap, blue, black]);
+    const secondApply = page.locator('[data-candidate-blink-id="apply2"]');
+    await secondApply.locator(".candidate-effective-toggle").click();
+    await check("mixed apply modes", [red, overlap, blue, black]);
+    await secondApply.locator(".candidate-display-toggle").click();
     await toggle("apply", "effective"); await toggle("exclude", "effective");
     await check("effective", [red, blue, blue, black]);
     await page.locator("#compareViewButton").click();
@@ -356,11 +371,36 @@ test("range blink pixels preserve overlap, effective masks, transforms and manua
     await check("during stroke", [red, blue, blue, red], { flip: true });
     await page.mouse.up();
     await check("after stroke", [red, blue, blue, red], { flip: true });
-    await toggle("exclude", "effective"); await toggle("apply", "effective");
+    await move(40); await page.mouse.down(); await page.mouse.up();
+    await check("brush over apply candidate", [red, blue, blue, red], { flip: true });
+    await page.locator("#eraserTool").click();
+    await move(150); await page.mouse.down(); await page.mouse.up();
+    await check("brush over exclusion candidate", [red, blue, blue, red], { flip: true });
+    await toggle("exclude", "display"); await toggle("apply", "display");
+    await check("manual and automatic detection", [red, overlap, blue, red], { flip: true });
+    await toggle("exclude", "display"); await toggle("apply", "display");
     await check("both disabled", [black, black, black, black], { flip: true });
     await toggle("apply", "effective");
     await select("second");
     await check("destination", [black, black, red, black]);
+    // The saved brush mask is identical to the second image's binary candidate.
+    // A fractional view puts both vertical edges between screen pixels.
+    await page.evaluate(() => Object.assign(state.view, { scale: .73, x: 120.65, y: 140.35 }));
+    const edgeRow = () => page.evaluate(() => {
+      if (!state.blinkPhase) window.tickRangeDisplay();
+      flushRender();
+      return [...ctx.getImageData(204, 185, 46, 1).data].filter((_, index) => index % 4 === 0);
+    });
+    const manual = page.locator('[data-candidate-blink-id="manual:apply"]');
+    for (const mode of ["effective", "display"]) {
+      if (mode === "display") await toggle("apply", mode);
+      const button = manual.locator(".candidate-" + mode + "-toggle");
+      await button.click();
+      const single = await edgeRow();
+      assert.deepEqual([single[0], single[20], single.at(-1)], [0, 128, 0], mode + " crosses both edges of the mask");
+      await button.click();
+      assert.deepEqual(await edgeRow(), single, mode + " keeps both edges unchanged with the identical brush mask");
+    }
     assert.deepEqual(errors, []);
   } finally { await context.close(); await browser.close(); await closeServer(fixture.server); }
 });

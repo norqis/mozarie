@@ -1387,17 +1387,27 @@ function paintTintedLayer(color, opacity, offset, patch, paintMask) {
   target.drawImage(layerCanvas, 0, 0);
 }
 
-function paintTintedMask(mask, color, opacity, offset, clipMask, patch) {
-  if (!mask) return;
+function paintTintedMask(group, color, opacity, offset, patch) {
+  if (!group || !(group.normal.length || group.effective.length || group.erase)) return;
   paintTintedLayer(color, opacity, offset, patch, (target) => {
     target.save(); applyImageDrawTransform(target, offset);
-    target.drawImage(mask, 0, 0);
-    if (clipMask) { target.globalCompositeOperation = "destination-in"; target.drawImage(clipMask, 0, 0); }
+    // Clip the effective union first so normal selections remain unrestricted.
+    if (group.effective.length) {
+      for (const mask of group.effective) target.drawImage(mask, 0, 0);
+      target.globalCompositeOperation = "destination-in";
+      target.drawImage(group.clip, 0, 0);
+      target.globalCompositeOperation = "source-over";
+    }
+    for (const mask of group.normal) target.drawImage(mask, 0, 0);
+    if (group.erase) {
+      target.setTransform(1, 0, 0, 1, 0, 0);
+      target.drawImage(boundaryOverlayCanvas, 0, 0);
+    }
     target.restore();
   });
 }
 
-function paintEffectiveManualExclusionErase(offset, color, opacity, patch) {
+function prepareEffectiveManualExclusionErase(offset, patch) {
   // The erase overlay is only meaningful where an enabled exclusion existed
   // before the erase.  Build that union in a viewport layer so the cached
   // post-erase exclusion canvas remains untouched.
@@ -1408,12 +1418,9 @@ function paintEffectiveManualExclusionErase(offset, color, opacity, patch) {
     if (!state.removedCandidateIds.has(candidate.id) && candidate.enabled && candidate.role === "exclude") boundaryOverlayCtx.drawImage(candidateMaskImage(candidate.id), 0, 0);
   }
   if (state.manualExclusionEnabled) boundaryOverlayCtx.drawImage(exclusionCanvas, 0, 0);
+  boundaryOverlayCtx.globalCompositeOperation = "destination-in";
+  boundaryOverlayCtx.drawImage(exclusionEraseCanvas, 0, 0);
   boundaryOverlayCtx.restore();
-  paintTintedLayer(color, opacity, offset, patch, (target) => {
-    target.save(); applyImageDrawTransform(target, offset); target.drawImage(exclusionEraseCanvas, 0, 0); target.restore();
-    target.save(); target.setTransform(1, 0, 0, 1, 0, 0); target.globalCompositeOperation = "destination-in";
-    target.drawImage(boundaryOverlayCanvas, 0, 0); target.restore();
-  });
 }
 
 function selectedCandidateMask(id, role, enabled, mask, mode, exclusionMask) {
@@ -1425,27 +1432,37 @@ function selectedCandidateMask(id, role, enabled, mask, mode, exclusionMask) {
 function composeBlinkLayers(offset, settings, patch) {
   const configuredOpacity = Number(settings.overlay_opacity);
   const opacity = Number.isFinite(configuredOpacity) ? configuredOpacity : 0.78;
-  const exclusionMask = effectiveExclusionCanvas;
-  const paintSelected = (id, role, enabled, mask) => {
+  const apply = { normal: [], effective: [] };
+  const exclude = { normal: [], effective: [] };
+  const collect = (id, role, enabled, mask) => {
     if (!state.blinkCandidateIds.has(id)) return;
-    const selected = selectedCandidateMask(id, role, enabled, mask, state.blinkModes.get(id) || "normal", exclusionMask);
+    const selected = selectedCandidateMask(id, role, enabled, mask, state.blinkModes.get(id) || "normal", effectiveExclusionCanvas);
     if (!selected) return;
-    paintTintedMask(selected.mask || selected, role === "apply" ? settings.apply_color : settings.exclude_color, opacity, offset, selected.clip, patch);
+    const group = role === "apply" ? apply : exclude;
+    if (selected.mask) {
+      group.effective.push(selected.mask);
+      group.clip = selected.clip;
+    } else group.normal.push(selected);
   };
-  paintSelected("manual:apply", "apply", state.manualEnabled, addCanvas);
-  paintSelected("manual:exclude", "exclude", state.manualExclusionEnabled, exclusionCanvas);
+  collect("manual:apply", "apply", state.manualEnabled, addCanvas);
+  collect("manual:exclude", "exclude", state.manualExclusionEnabled, exclusionCanvas);
   // Erasing an exclusion restores mosaic, so its review color follows APPLY.
   if (state.blinkCandidateIds.has("manual:excludeErase")) {
     const mode = state.blinkModes.get("manual:excludeErase") || "normal";
     if (mode === "effective") {
-      if (state.manualExclusionEraseEnabled) paintEffectiveManualExclusionErase(offset, settings.apply_color, opacity, patch);
-    } else paintTintedMask(exclusionEraseCanvas, settings.apply_color, opacity, offset, null, patch);
+      if (state.manualExclusionEraseEnabled) {
+        prepareEffectiveManualExclusionErase(offset, patch);
+        apply.erase = true;
+      }
+    } else apply.normal.push(exclusionEraseCanvas);
   }
   for (const candidate of state.candidates) {
     if (state.removedCandidateIds.has(candidate.id)) continue;
     if (!state.blinkCandidateIds.has(candidate.id)) continue;
-    paintSelected(candidate.id, candidate.role === "exclude" ? "exclude" : "apply", candidate.enabled, candidateMaskImage(candidate.id));
+    collect(candidate.id, candidate.role === "exclude" ? "exclude" : "apply", candidate.enabled, candidateMaskImage(candidate.id));
   }
+  paintTintedMask(apply, settings.apply_color, opacity, offset, patch);
+  paintTintedMask(exclude, settings.exclude_color, opacity, offset, patch);
 }
 
 function blinkPatchRect(roi, offset, dpr) {
@@ -1470,6 +1487,9 @@ function repaintBlinkPatch(target, rect, offset, settings) {
   const contexts = [target, layerCtx, boundaryOverlayCtx];
   for (const context of contexts) {
     context.save(); context.setTransform(1, 0, 0, 1, 0, 0);
+    // Sample binary masks and their clips at the same source pixel. Interpolated
+    // edges would accumulate opacity where several masks cover the same edge.
+    context.imageSmoothingEnabled = false;
     context.beginPath(); context.rect(...rect); context.clip();
   }
   try {

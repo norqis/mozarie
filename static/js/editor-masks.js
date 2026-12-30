@@ -985,7 +985,41 @@ function strokePath(context, points, size, operation = "source-over", startIndex
   context.stroke(); context.restore();
 }
 
-function paintStrokeOnContexts(addContext, exclusionContext, exclusionEraseContext, from, to, tool, size) {
+let brushTile;
+function paintOpaqueBrush(addContext, exclusionContext, points, size, startIndex, roi) {
+  if (!roi) return;
+  if (!brushTile) {
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = 256;
+    brushTile = tile.getContext("2d", { willReadFrequently: true });
+  }
+  // Threshold only the new ink. Existing mask edges outside the stroke stay untouched.
+  const tile = brushTile.canvas;
+  // Keep rasterization aligned across pointer batches and history replay.
+  for (let top = roi.top - roi.top % tile.height; top < roi.bottom; top += tile.height) {
+    for (let left = roi.left - roi.left % tile.width; left < roi.right; left += tile.width) {
+      const x = Math.max(left, roi.left), y = Math.max(top, roi.top);
+      const width = Math.min(left + tile.width, roi.right) - x, height = Math.min(top + tile.height, roi.bottom) - y;
+      brushTile.setTransform(1, 0, 0, 1, -left, -top);
+      brushTile.clearRect(x, y, width, height);
+      if (startIndex === points.length - 1) strokeLine(brushTile, points[startIndex], points[startIndex], size);
+      for (let i = startIndex + 1; i < points.length; i++) strokeLine(brushTile, points[i - 1], points[i], size);
+      const image = brushTile.getImageData(x - left, y - top, width, height);
+      const pixels = image.data;
+      for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) pixels[i] = 255;
+      brushTile.putImageData(image, x - left, y - top);
+      addContext.drawImage(tile, x - left, y - top, width, height, x, y, width, height);
+      if (!state.manualExclusionForced) {
+        exclusionContext.save();
+        exclusionContext.globalCompositeOperation = "destination-out";
+        exclusionContext.drawImage(tile, x - left, y - top, width, height, x, y, width, height);
+        exclusionContext.restore();
+      }
+    }
+  }
+}
+
+function paintStrokeOnContexts(addContext, exclusionContext, exclusionEraseContext, from, to, tool, size, roi) {
   // Preserve erasures when replaying older manual history.
   if (tool === "mosaic_eraser") { strokeLine(addContext, from, to, size, "destination-out"); return; }
   if (tool === "exclude_eraser") { strokeLine(exclusionEraseContext, from, to, size); return; }
@@ -994,8 +1028,8 @@ function paintStrokeOnContexts(addContext, exclusionContext, exclusionEraseConte
     strokeLine(exclusionEraseContext, from, to, size, "destination-out");
     return;
   }
-  strokeLine(addContext, from, to, size);
-  if (!state.manualExclusionForced) strokeLine(exclusionContext, from, to, size, "destination-out");
+  const points = [from, to];
+  paintOpaqueBrush(addContext, exclusionContext, points, size, 0, roi || strokeDirtyRoi(points, size));
 }
 
 function strokeDirtyRoi(points, size) {
@@ -1046,7 +1080,7 @@ function paintStroke(from, to, tool, size) {
   const roi = strokeDirtyRoi([from, to], size);
   if (!roi) return;
   captureActiveStrokeRollback(roi, tool);
-  paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, from, to, tool, size);
+  paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, from, to, tool, size, roi);
   markStrokeDirty(tool, roi);
 }
 
@@ -1070,7 +1104,7 @@ function paintStrokePath(points, tool, size, startIndex = 0) {
   captureActiveStrokeRollback(roi, tool);
   if (tool === "exclude_eraser") strokePath(exclusionEraseCtx, points, size, "source-over", startIndex);
   else if (tool === "eraser") { strokePath(exclusionCtx, points, size, "source-over", startIndex); strokePath(exclusionEraseCtx, points, size, "destination-out", startIndex); }
-  else { strokePath(addCtx, points, size, "source-over", startIndex); if (!state.manualExclusionForced) strokePath(exclusionCtx, points, size, "destination-out", startIndex); }
+  else paintOpaqueBrush(addCtx, exclusionCtx, points, size, startIndex, roi);
   markStrokeDirty(tool, roi);
 }
 

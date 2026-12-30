@@ -12,7 +12,7 @@ function canvasContext(name) {
     beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, fill() { this.pixels = true; this.calls.push(`fill:${this.globalCompositeOperation}`); },
     stroke() { this.pixels = true; this.calls.push(`stroke:${this.globalCompositeOperation}`); },
     clearRect() { this.pixels = false; this.calls.push("clear"); },
-    drawImage() { this.pixels = true; this.calls.push("draw"); },
+    drawImage() { this.pixels = true; this.calls.push(`draw:${this.globalCompositeOperation || "source-over"}`); },
     fillRect() { this.pixels = true; this.calls.push(`fill:${this.globalCompositeOperation}`); },
     getImageData() { return { data: new Uint8ClampedArray(100 * 80 * 4) }; }, putImageData() {},
   };
@@ -41,9 +41,16 @@ function pixelLayer(context) {
     draw(point.x, point.y);
   };
   context.stroke = () => { for (const segment of path) draw(segment.x, segment.y); };
-  context.drawImage = (source) => {
+  context.drawImage = (source, sx, sy, width, height, dx, dy) => {
     const sourcePixels = source?.__pixelLayer?.copy?.();
     if (!sourcePixels) return original.drawImage.call(context, source);
+    if (dx !== undefined) {
+      for (const pixel of sourcePixels) {
+        const [x, y] = pixel.split(",").map(Number);
+        if (x >= sx && x < sx + width && y >= sy && y < sy + height) draw(dx + x - sx, dy + y - sy);
+      }
+      return;
+    }
     pixels.clear(); for (const pixel of sourcePixels) pixels.add(pixel);
     context.pixels = pixels.size > 0;
   };
@@ -62,6 +69,7 @@ function pixelLayer(context) {
     context.pixels = pixels.size > 0;
   };
   const layer = {
+    clear() { pixels.clear(); context.pixels = false; },
     set(x, y) { pixels.add(key(x, y)); context.pixels = true; },
     has(x, y) { return pixels.has(key(x, y)); },
     copy() { return new Set(pixels); },
@@ -157,7 +165,18 @@ const context = {
       if (selector === "[data-candidate-effective-id]") return effectiveIdButtons;
       return [];
     },
-    createElement: () => element(`node-${elements.size}`),
+    createElement(tag) {
+      if (tag !== "canvas") return element(`node-${elements.size}`);
+      const ctx = canvasContext("scratch");
+      const layer = pixelLayer(ctx);
+      ctx.canvas.getContext = () => ctx;
+      ctx.setTransform = (a, b, c, d, x, y) => {
+        const point = (px, py) => layer.set(Math.floor(px + x), Math.floor(py + y));
+        ctx.moveTo = ctx.lineTo = ctx.arc = point;
+      };
+      ctx.clearRect = layer.clear;
+      return ctx.canvas;
+    },
   },
   setInterval: (callback) => { blinkTick = callback; return 1; }, clearInterval() {}, setTimeout: (callback) => { callback(); return null; }, clearTimeout() {}, AbortController, requestAnimationFrame: (callback) => { callback(); return 1; }, cancelAnimationFrame() {},
   isBusy: () => false, isGestureActive: () => false, catalogStagingEditsActive: () => false, currentImageActionPending: () => Boolean(state.pendingImageId), candidateControlLocked: () => false, isProcessableImage: () => true, manualCanvasInputLocked: () => false, hasDurableHistory: () => false, isCurrentCatalogEpoch: (epoch) => epoch === state.catalogEpoch, isCurrentGeneration: (generation) => generation === state.imageGeneration,
@@ -264,7 +283,8 @@ test.paintStrokePath([{ x: 2, y: 2 }], "brush", 4);
 assert.deepEqual(dirtyRois, [{ layer: "add", roi: { left: 0, top: 0, right: 8, bottom: 8 } }], "a forced brush stroke records only its add-layer ROI");
 dirtyRois.length = 0;
 state.manualExclusionForced = false;
-assert.ok(addCtx.calls.some((call) => call === "stroke:source-over"));
+assert.ok(addCtx.calls.includes("draw:source-over"));
+assert.ok(exclusionCtx.calls.includes("draw:destination-out"));
 assert.ok(exclusionEraseCtx.calls.some((call) => call === "stroke:destination-out"));
 test.paintFillSpans(addCtx, exclusionCtx, exclusionEraseCtx, [2, 3, 7], "bucket");
 const addCallsBeforeExcludeFill = [...addCtx.calls];
