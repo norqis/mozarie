@@ -159,14 +159,10 @@ test("4K drag renders a preview before pointerup with one bounded worker", { tim
     assert.equal(metrics.pending, false, "4K preview has no retained pending frame after settling");
     assert.equal(metrics.busy, false, "4K preview does not keep CPU work running after settling");
     assert.equal(await page.evaluate(() => state.maskStatus.get("sample")), true, "the completed brush publishes its effective-mask status");
-    await page.locator("#mosaicEraserTool").click();
-    await page.locator("#brushSize").fill("300");
-    await page.locator("#brushSize").dispatchEvent("input");
-    await page.mouse.move(geometry.x, geometry.y); await page.mouse.down();
-    await page.mouse.move(geometry.endX, geometry.endY, { steps: 8 }); await page.mouse.up();
+    await page.locator("#undoButton").click();
     await page.waitForFunction(() => !state.activeStroke && !state.manualMaskPresent && state.maskStatus.get("sample") === false);
     assert.equal(await page.evaluate(({ logical }) => combinedCtx.getImageData(logical.x, logical.y, 1, 1).data[3], geometry), 0,
-      "erasing the last manual stroke still clears the effective mask and its status");
+      "undoing the last manual stroke still clears the effective mask and its status");
     console.log(`4K focused preview: paintP95=${dragMetrics.p95.toFixed(1)}ms patchP95=${dragMetrics.patchP95.toFixed(1)}ms complete=${metrics.completionMs.toFixed(1)}ms workers=${metrics.workerMax}`);
   } finally {
     await context?.close();

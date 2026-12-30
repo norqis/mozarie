@@ -353,7 +353,7 @@ def _validate_targets(value: Any) -> list[str]:
 _DEFAULT_SHORTCUTS = {"previous": "ArrowLeft", "next": "ArrowRight", "previousVisible": "ArrowUp", "nextVisible": "ArrowDown", "first": "Home", "last": "End", "reviewAndNext": "Enter", "removeImage": "Delete", "toggleOverview": "G", "undo": "Ctrl+Z", "redo": "Ctrl+Shift+Z", "renameImage": "F2"}
 _TOOLBAR_SHORTCUTS = {
     "cycleMosaicTool": "Q", "cycleExclusionTool": "W",
-    "mosaicBrush": "B", "mosaicFill": "K", "mosaicEraser": "E",
+    "mosaicBrush": "B", "mosaicFill": "K",
     "mosaicAreaBucket": "Alt+K", "mosaicEnclose": "Alt+P",
     "exclusionAreaBucket": "Shift+Alt+K", "exclusionEnclose": "Shift+Alt+P",
     "boundaryMenu": "T", "boundaryRectangle": "R", "boundaryPolygon": "P", "boundaryBrush": "C",

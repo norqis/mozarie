@@ -60,7 +60,7 @@ const state = {
   historyRemovedCandidateIds: new Set(), historyCandidateIds: new Set(), view: { x: 2, y: 3, scale: 2 }, settings: { display: { apply_color: "#a", exclude_color: "#b", overlay_opacity: 0.5 }, detection: {} },
   manualEnabled: true, manualExclusionEnabled: true, manualExclusionEraseEnabled: true, manualExclusionForced: false, manualMaskPresent: false,
   maskDirty: false, draftDirty: false, historyBaseDirty: false, mosaicPreviewGeneration: 0, mosaicPreviewEnabled: true, mosaicWorker: null, mosaicWorkerBusy: false, mosaicPending: false, mosaicPreviewRequested: false, mosaicSourceImage: null, mosaicSourceId: "", mosaicSourcePromise: null, mosaicPreviewFailureReported: false,
-  blinkCandidateIds: new Set(), blinkModes: new Map(), blinkPhase: true, hover: { x: 1, y: 2 }, tool: "mosaic_eraser", renderFrame: 0,
+  blinkCandidateIds: new Set(), blinkModes: new Map(), blinkPhase: true, hover: { x: 1, y: 2 }, tool: "exclude_eraser", renderFrame: 0,
   boundaryDrafts: [], boundaryDragging: false, polygonPoints: [], boundaryBrushStroke: null, pendingImageId: null, boundaryPending: false, importing: false,
 };
 let workerCreated = 0;

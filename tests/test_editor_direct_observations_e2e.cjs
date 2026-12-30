@@ -189,9 +189,8 @@ test("direct editor boundary and gesture observations", { timeout: 150000 }, asy
       else await page.locator(selector).click();
       await page.evaluate(() => {
         Object.assign(state.view, { x: 90, y: 170, scale: 2 });
-        if (state.tool === "mosaic_eraser" || state.tool === "exclude_eraser") {
-          const target = state.tool === "mosaic_eraser" ? addCtx : exclusionCtx;
-          target.fillRect(0, 0, 80, 80);
+        if (state.tool === "exclude_eraser") {
+          exclusionCtx.fillRect(0, 0, 80, 80);
           resetHistoryToCurrentManualMask(); markMaskDirty(); flushMaskComposition();
         }
         renderNow();
@@ -200,7 +199,7 @@ test("direct editor boundary and gesture observations", { timeout: 150000 }, asy
 
     const edgeBrushes = [
       ["#brushTool", "add", 255], ["#eraserTool", "exclusion", 255],
-      ["#mosaicEraserTool", "add", 0], ["#excludeEraserTool", "exclusionErase", 255],
+      ["#excludeEraserTool", "exclusionErase", 255],
     ];
 
     await t.test("ED-129.1 drags from empty margins edit only the intersection with the image", async () => {
@@ -309,25 +308,24 @@ test("direct editor boundary and gesture observations", { timeout: 150000 }, asy
       assert.equal(prevented, true); assert.deepEqual(await layerSnapshot(page), before);
     });
 
-    await t.test("ED-105.1 all five point tools stamp once and one Undo reverses each click", async () => {
+    await t.test("ED-105.1 all point tools stamp once and one Undo reverses each click", async () => {
       for (const scenario of [
         { selector: "#brushTool", layer: "add", after: 255 },
-        { selector: "#mosaicEraserTool", layer: "add", seed: "add", after: 0 },
         { selector: "#eraserTool", layer: "exclusion", after: 255 },
         { selector: "#excludeEraserTool", layer: "exclusionErase", seed: "exclusion", after: 255 },
       ]) {
         await setup(page, fixture.url);
-        if (scenario.seed) await page.evaluate((seed) => { const target = seed === "add" ? addCtx : exclusionCtx; target.fillStyle = "#fff"; target.fillRect(0, 0, 240, 240); if (seed === "add") state.manualEnabled = true; else state.manualExclusionEnabled = true; resetHistoryToCurrentManualMask(); markMaskDirty(); flushMaskComposition(); }, scenario.seed);
+        if (scenario.seed) await page.evaluate(() => { exclusionCtx.fillStyle = "#fff"; exclusionCtx.fillRect(0, 0, 240, 240); state.manualExclusionEnabled = true; resetHistoryToCurrentManualMask(); markMaskDirty(); flushMaskComposition(); });
         await page.locator(scenario.selector).click(); await clickImage(page, 100, 100); assert.equal(await layerAlpha(page, scenario.layer, 100, 100), scenario.after); assert.equal(await page.evaluate(() => state.history.length), 1);
-        const circle = await page.evaluate(({ layer, seeded }) => {
+        const circle = await page.evaluate((layer) => {
           const context = ({ add: addCtx, exclusion: exclusionCtx, exclusionErase: exclusionEraseCtx })[layer]; const radius = Number($("#brushSize").value) / 2;
           const alpha = (x, y) => context.getImageData(x, y, 1, 1).data[3];
-          return { radius, inside: [[100 + radius - 2, 100], [100 - radius + 2, 100], [100, 100 + radius - 2], [100, 100 - radius + 2]].map(([x, y]) => alpha(Math.round(x), Math.round(y))), outside: [[100 + radius + 2, 100], [100 - radius - 2, 100], [100, 100 + radius + 2], [100, 100 - radius - 2]].map(([x, y]) => alpha(Math.round(x), Math.round(y))), seeded };
-        }, { layer: scenario.layer, seeded: Boolean(scenario.seed) });
+          return { radius, inside: [[100 + radius - 2, 100], [100 - radius + 2, 100], [100, 100 + radius - 2], [100, 100 - radius + 2]].map(([x, y]) => alpha(Math.round(x), Math.round(y))), outside: [[100 + radius + 2, 100], [100 - radius - 2, 100], [100, 100 + radius + 2], [100, 100 - radius - 2]].map(([x, y]) => alpha(Math.round(x), Math.round(y))) };
+        }, scenario.layer);
         assert.ok(circle.inside.every((alpha) => alpha === scenario.after), `${scenario.selector} changes every cardinal pixel inside the cursor radius`);
-        assert.ok(circle.outside.every((alpha) => alpha === (scenario.seed === "add" ? 255 : 0)), `${scenario.selector} changes no pixel outside the cursor radius`);
+        assert.ok(circle.outside.every((alpha) => alpha === 0), `${scenario.selector} changes no pixel outside the cursor radius`);
         await page.locator("#undoButton").click(); await page.waitForFunction(() => state.historyIndex === 0);
-        assert.equal(await layerAlpha(page, scenario.layer, 100, 100), scenario.seed === "add" ? 255 : 0);
+        assert.equal(await layerAlpha(page, scenario.layer, 100, 100), 0);
       }
       await setup(page, fixture.url); await selectBoundaryTool(page, "#boundaryBrushTool"); await clickImage(page, 100, 100); assert.equal(await page.evaluate(() => state.boundaryDrafts.length), 1);
       const boundaryCircle = await page.evaluate(() => { const draft = state.boundaryDrafts[0]; const radius = Number($("#brushSize").value) / 2; const center = transformImagePoint({ x: 100, y: 100 }); const pixel = (x, y) => [...boundaryOverlayCtx.getImageData(Math.round(state.view.x + x * state.view.scale), Math.round(state.view.y + y * state.view.scale), 1, 1).data]; return { radius, draftDiameter: draft.radius, width: draft.roi.right - draft.roi.left, height: draft.roi.bottom - draft.roi.top, center: pixel(center.x, center.y), outside: pixel(center.x + radius + 5, center.y) }; });
@@ -337,9 +335,9 @@ test("direct editor boundary and gesture observations", { timeout: 150000 }, asy
 
     async function assertStrokeRoundTrip({ selector, layer, seed, points, control }) {
       await setup(page, fixture.url);
-      if (seed) await page.evaluate((seed) => { const target = seed === "add" ? addCtx : exclusionCtx; target.fillStyle = "#fff"; target.fillRect(0, 0, 240, 240); if (seed === "add") state.manualEnabled = true; else state.manualExclusionEnabled = true; resetHistoryToCurrentManualMask(); markMaskDirty(); flushMaskComposition(); }, seed);
+      if (seed) await page.evaluate(() => { exclusionCtx.fillStyle = "#fff"; exclusionCtx.fillRect(0, 0, 240, 240); state.manualExclusionEnabled = true; resetHistoryToCurrentManualMask(); markMaskDirty(); flushMaskComposition(); });
       await page.locator("#brushSize").fill("10"); await page.locator("#brushSize").dispatchEvent("input"); await page.locator(selector).click(); await drag(page, points);
-      assert.equal(await layerAlpha(page, layer, control.x, control.y), seed === "add" && layer === "add" ? 255 : 0, "control pixel remains outside the circular sweep");
+      assert.equal(await layerAlpha(page, layer, control.x, control.y), 0, "control pixel remains outside the circular sweep");
       const drawn = await page.evaluate((layer) => ({ add: addCanvas, exclusion: exclusionCanvas, exclusionErase: exclusionEraseCanvas })[layer].toDataURL(), layer);
       await page.locator("#undoButton").click(); await page.waitForFunction(() => state.historyIndex === 0); await page.locator("#redoButton").click(); await page.waitForFunction(() => state.historyIndex === 1);
       assert.equal(await page.evaluate((layer) => ({ add: addCanvas, exclusion: exclusionCanvas, exclusionErase: exclusionEraseCanvas })[layer].toDataURL(), layer), drawn, "Undo and Redo reproduce the exact stroke pixels");
@@ -355,7 +353,6 @@ test("direct editor boundary and gesture observations", { timeout: 150000 }, asy
         { points: [{ x: 40, y: 80 }, { x: 120, y: 80 }, { x: 55, y: 92 }], control: { x: 115, y: 88 } },
       ];
       for (const scenario of [
-        { selector: "#mosaicEraserTool", layer: "add", seed: "add" },
         { selector: "#eraserTool", layer: "exclusion" },
         { selector: "#excludeEraserTool", layer: "exclusionErase", seed: "exclusion" },
       ]) for (const shape of shapes) await assertStrokeRoundTrip({ ...scenario, ...shape });
@@ -641,9 +638,9 @@ test("direct editor boundary and gesture observations", { timeout: 150000 }, asy
       });
       await page.waitForFunction(() => !state.mosaicWorkerBusy && !state.mosaicPreviewRequested);
       for (const scenario of [
-        { selector: "#brushTool" }, { selector: "#mosaicEraserTool", seed: "add" }, { selector: "#eraserTool" }, { selector: "#excludeEraserTool", seed: "exclusion" }, { selector: "#boundaryBrushTool", boundary: true },
+        { selector: "#brushTool" }, { selector: "#eraserTool" }, { selector: "#excludeEraserTool", seed: "exclusion" }, { selector: "#boundaryBrushTool", boundary: true },
       ]) {
-        await page.evaluate((seed) => { for (const context of [addCtx, exclusionCtx, exclusionEraseCtx]) context.clearRect(0, 0, 4096, 4096); if (seed) { const target = seed === "add" ? addCtx : exclusionCtx; target.fillStyle = "#fff"; target.fillRect(0, 0, 4096, 4096); } state.history = []; state.historyIndex = 0; clearBoundaryInteraction(); window.__directBrushCopies.fullCompose = window.__directBrushCopies.fullBitmap = window.__directBrushCopies.blobs = window.__directBrushCopies.patchBitmap = 0; markMaskDirty(); flushMaskComposition(); }, scenario.seed || "");
+        await page.evaluate((seed) => { for (const context of [addCtx, exclusionCtx, exclusionEraseCtx]) context.clearRect(0, 0, 4096, 4096); if (seed) { exclusionCtx.fillStyle = "#fff"; exclusionCtx.fillRect(0, 0, 4096, 4096); } state.history = []; state.historyIndex = 0; clearBoundaryInteraction(); window.__directBrushCopies.fullCompose = window.__directBrushCopies.fullBitmap = window.__directBrushCopies.blobs = window.__directBrushCopies.patchBitmap = 0; markMaskDirty(); flushMaskComposition(); }, scenario.seed || "");
         if (scenario.boundary) await selectBoundaryTool(page, scenario.selector); else await page.locator(scenario.selector).click();
         await drag(page, [{ x: 1800, y: 1000 }, { x: 2100, y: 1000 }]); await page.waitForFunction(() => !state.activeStroke && !state.mosaicWorkerBusy && !state.mosaicPending);
         const endpoint = await imagePoint(page, 2100, 1000); const cursorBox = await page.locator("#brushCursor").boundingBox();

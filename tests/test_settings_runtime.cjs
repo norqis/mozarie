@@ -227,7 +227,7 @@ nodeTest("settings, model pickers, and download state", async () => {
   context.settingsTest.handleToolRailKeydown({ key: "ArrowRight", target: element("#mosaicAreaBucketTool"), preventDefault() {} });
   assert.equal(context.focused, element("#mosaicEncloseTool"));
   context.settingsTest.handleToolRailKeydown({ key: "ArrowRight", target: element("#mosaicEncloseTool"), preventDefault() {} });
-  assert.equal(context.focused, element("#mosaicEraserTool"));
+  assert.equal(context.focused, element("#boundaryTool"));
   context.settingsTest.handleToolRailKeydown({ target: element("#excludeBucketTool"), key: "ArrowRight", preventDefault() {} });
   assert.equal(context.focused, element("#excludeAreaBucketTool"), "exclusion color fill precedes its enclosed-area bucket");
   context.settingsTest.handleToolRailKeydown({ key: "ArrowRight", target: element("#excludeAreaBucketTool"), preventDefault() {} });
@@ -367,7 +367,7 @@ nodeTest("settings, model pickers, and download state", async () => {
     assert.equal(context.focused, element(expected));
   }
   context.toolRail.orientation = "horizontal";
-  for (const item of ["#brushTool", "#bucketTool", "#mosaicEraserTool", "#boundaryTool", "#eraserTool", "#excludeBucketTool", "#excludeEraserTool", "#singleViewButton", "#compareViewButton", "#fitButton", "#undoButton", "#redoButton", "#mosaicPreviewButton"]) element(item).tabIndex = -1;
+  for (const item of ["#brushTool", "#bucketTool", "#boundaryTool", "#eraserTool", "#excludeBucketTool", "#excludeEraserTool", "#singleViewButton", "#compareViewButton", "#fitButton", "#undoButton", "#redoButton", "#mosaicPreviewButton"]) element(item).tabIndex = -1;
   context.settingsTest.setToolRailTabStop();
   assert.equal(element("#brushTool").tabIndex, 0, "a missing roving tab stop falls back to the first enabled tool");
 

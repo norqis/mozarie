@@ -137,7 +137,6 @@ state.polygonPoints = validPolygon; assert.equal(test.polygonVertexAt({ x: 2, y:
 assert.deepEqual(plain(test.completedPolygonVertexAt({ x: 2, y: 2 })), { draft: plain(state.boundaryDrafts[2]), index: 0 });
 assert.equal(test.rectangleDraftAt({ x: 25, y: 25 }).id, "rectangle");
 
-test.paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, { x: 1, y: 1 }, { x: 2, y: 2 }, "mosaic_eraser", 3);
 test.paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, { x: 1, y: 1 }, { x: 2, y: 2 }, "eraser", 3);
 test.paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, { x: 1, y: 1 }, { x: 2, y: 2 }, "exclude_eraser", 3);
 test.paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, { x: 1, y: 1 }, { x: 2, y: 2 }, "brush", 3);

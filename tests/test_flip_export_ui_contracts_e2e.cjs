@@ -182,9 +182,8 @@ test("flipped editor coordinates keep manual masks, boundaries, compare panes, z
       const sample = (context, x, y) => context.getImageData(x, y, 1, 1).data[3];
       const clear = () => { for (const [ctx, canvas] of [[addCtx, addCanvas], [exclusionCtx, exclusionCanvas], [exclusionEraseCtx, exclusionEraseCanvas]]) ctx.clearRect(0, 0, canvas.width, canvas.height); };
       const toolResults = {};
-      for (const tool of ["brush", "eraser", "mosaic_eraser", "exclude_eraser"]) {
+      for (const tool of ["brush", "eraser", "exclude_eraser"]) {
         clear();
-        if (tool === "mosaic_eraser") addCtx.fillRect(canonical.x - 2, canonical.y - 2, 5, 5);
         if (tool === "exclude_eraser") exclusionCtx.fillRect(canonical.x - 2, canonical.y - 2, 5, 5);
         state.tool = tool; beginManualStroke(canonical); completeManualStroke();
         toolResults[tool] = { add: sample(addCtx, Math.floor(canonical.x), Math.floor(canonical.y)), exclusion: sample(exclusionCtx, Math.floor(canonical.x), Math.floor(canonical.y)), exclusionErase: sample(exclusionEraseCtx, Math.floor(canonical.x), Math.floor(canonical.y)), oppositeAdd: sample(addCtx, Math.floor(displayedPointer.x), Math.floor(displayedPointer.y)) };
@@ -205,7 +204,6 @@ test("flipped editor coordinates keep manual masks, boundaries, compare panes, z
     assert.deepEqual(result.display, result.displayedPointer, "the canonical mask maps back to the same displayed pointer");
     assert.ok(result.toolResults.brush.add > 0 && result.toolResults.brush.oppositeAdd === 0, "mosaic brush changes only the pointed canonical position");
     assert.ok(result.toolResults.eraser.exclusion > 0 && result.toolResults.eraser.add === 0, "exclusion brush adds exclusion without adding mosaic");
-    assert.equal(result.toolResults.mosaic_eraser.add, 0, "mosaic eraser removes only mosaic at the pointed position");
     assert.ok(result.toolResults.exclude_eraser.exclusionErase > 0, "exclusion eraser records removal at the pointed position");
     assert.deepEqual(result.bucket, { add: 255, exclusion: 0 }, "mosaic fill routes its seed span only to mosaic");
     assert.deepEqual(result.excludeBucket, { add: 0, exclusion: 255 }, "exclusion fill routes its seed span only to exclusion");

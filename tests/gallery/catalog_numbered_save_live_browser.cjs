@@ -1,5 +1,95 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { chromium } = require("playwright");
+const { waitForAppStartup } = require("../helpers/app_startup.cjs");
+
+async function verifyMixedOverwrite(page, orders, source, webview) {
+  const bytes = [...fs.readFileSync(source)];
+  const parent = path.dirname(source), folder = path.basename(parent), name = path.basename(source);
+  // OPFS supplies writable handles in headless Chromium. The OS picker and
+  // WebView2's File-to-parent lookup are supplied by the fixture.
+  await page.evaluate(async ({ bytes, parent, folder, name, webview }) => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true });
+    const handle = await dir.getFileHandle(name, { create: true });
+    const stream = await handle.createWritable();
+    await stream.write(new Uint8Array(bytes)); await stream.close();
+    const file = await handle.getFile();
+    const dataTransfer = { types: ["Files"], files: [file],
+      items: [{ kind: "file", getAsFile: () => file, getAsFileSystemHandle: async () => handle }] };
+    if (webview) {
+      window.__mozarieNativeDrop = true;
+      window.chrome ??= {};
+      window.chrome.webview = new EventTarget();
+      window.chrome.webview.postMessageWithAdditionalObjects = ({ type, id }, [input]) => {
+        // Only the original drop File carries a native path, not a later handle.getFile().
+        if (type !== "mozarie-drop" || input !== file) throw new Error("unexpected native lookup");
+        const reply = new MessageEvent("message", { data: { type, id, parent } });
+        reply.additionalObjects = [dir];
+        window.chrome.webview.dispatchEvent(reply);
+      };
+      return importDroppedFiles({ dataTransfer, isTrusted: true, preventDefault() {}, stopPropagation() {} });
+    }
+    window.showDirectoryPicker = async () => dir;
+    const event = new DragEvent("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+    document.querySelector("#gallery").dispatchEvent(event);
+  }, { bytes, parent, folder, name, webview });
+  await page.waitForFunction(() => !state.importing && state.images.length === 5);
+  const droppedId = await page.evaluate(() => state.images.find((image) => image.sourceKind === "session").id);
+  const contents = () => page.evaluate(async (folder) => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+    const names = [];
+    for await (const entry of dir.keys()) names.push(entry);
+    return names.sort();
+  }, folder);
+  const observed = [];
+  if (!webview) {
+    await page.route("**/api/save/prepare", async (route) => {
+      observed.push(await contents());
+      if (observed.length !== 1) return route.continue();
+      const request = route.request().postDataJSON();
+      request.numbering.digits = 1; // Force a real validation error before retry.
+      await route.continue({ postData: JSON.stringify(request) });
+    });
+  }
+  await startDirectoryOverwrite(page);
+  if (!webview) {
+    await page.locator("#errorDialogClose").click();
+    assert.deepEqual(await contents(), [name]);
+    await page.locator("#applyStartButton").click();
+  }
+  await page.locator("#confirmAccept").click();
+  await page.waitForFunction(() => !state.saveStarting && !state.applyRunning && !state.saving);
+  assert.equal(await page.locator("#errorDialog").evaluate((dialog) => dialog.open), false,
+    await page.locator("#errorDialogCause").textContent());
+  const output = webview ? "05.png" : "01.png";
+  assert.deepEqual(await contents(), [output]);
+  assert.equal(orders.length, webview ? 1 : 2);
+  for (const [index, { numbering }] of orders.entries()) {
+    const group = numbering.directoryGroups[droppedId];
+    if (webview) assert.equal(numbering.directoryParents?.[group], parent);
+    else {
+      const probe = numbering.directoryProbes[group];
+      assert.equal(probe.name, folder);
+      assert.deepEqual(observed[index], [".mozarie-" + probe.id, name]);
+    }
+  }
+  assert.deepEqual(await page.evaluate(async ({ folder, output }) => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+    const file = await (await dir.getFileHandle(output)).getFile();
+    return [...new Uint8Array(await file.arrayBuffer())];
+  }, { folder, output }), bytes);
+}
+
+async function startDirectoryOverwrite(page) {
+  await page.locator("#saveAllButton").click();
+  await page.locator("#applyOverwriteMode").check();
+  await page.locator("#applyNumbering").check();
+  await page.locator("#applyNumberingPerDirectory").check();
+  await page.locator("#applyNumberingPlacement").selectOption("only");
+  await page.locator("#applyStartButton").click();
+}
 
 async function verifyDirectoryOverwrite(page) {
   const sourceBytes = await page.evaluate(async () => {
@@ -28,12 +118,7 @@ async function verifyDirectoryOverwrite(page) {
   await page.waitForFunction(() => !state.importing && state.images.length === 4);
   assert.deepEqual(await page.evaluate(() => state.images.map((image) => image.relativePath)),
     ["source-2.png", "source-3.png", "source-0.png", "source-1.png"]);
-  await page.locator("#saveAllButton").click();
-  await page.locator("#applyOverwriteMode").check();
-  await page.locator("#applyNumbering").check();
-  await page.locator("#applyNumberingPerDirectory").check();
-  await page.locator("#applyNumberingPlacement").selectOption("only");
-  await page.locator("#applyStartButton").click();
+  await startDirectoryOverwrite(page);
   await page.locator("#confirmAccept").click();
   await page.waitForFunction(() => !state.saveStarting && !state.applyRunning && !state.saving);
   assert.equal(await page.locator("#errorDialog").evaluate((dialog) => dialog.open), false,
@@ -66,7 +151,13 @@ async function verifyDirectoryOverwrite(page) {
       if (new URL(request.url()).pathname === "/api/save/prepare") preparedOrders.push(request.postDataJSON());
     });
     await page.goto(process.argv[2], { waitUntil: "domcontentloaded" });
+    await waitForAppStartup(page);
     await page.waitForFunction(() => state.settings && state.images.length === 4);
+    if (process.argv[3] === "mixed-webview" || process.argv[3] === "mixed-browser") {
+      await verifyMixedOverwrite(page, preparedOrders, process.argv[4], process.argv[3] === "mixed-webview");
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv[3] === "browser-directories") {
       await verifyDirectoryOverwrite(page);
       assert.deepEqual(errors, []);

@@ -75,13 +75,6 @@ nodeTest("basic editor tools keep their pixel-layer contracts", { timeout: 45000
       assert.equal(pixels.center, 255); assert.ok(pixels.inside > 0, "an antialiased edge pixel remains inside the circular stamp"); assert.equal(pixels.outside, 0);
     });
 
-    await t.test("ED-003 mosaic eraser removes only its swept mosaic pixels", async () => {
-      await resetLayers(page);
-      await page.evaluate(() => { addCtx.fillStyle = exclusionCtx.fillStyle = "#fff"; addCtx.fillRect(10, 10, 50, 1); exclusionCtx.fillRect(12, 10, 1, 1); markMaskDirty(); flushMaskComposition(); });
-      await page.locator("#mosaicEraserTool").click(); await dragImage(page, { x: 20, y: 10 }, { x: 30, y: 10 });
-      assert.deepEqual(await alphas(page, { erased: { layer: "add", x: 25, y: 10 }, distant: { layer: "add", x: 50, y: 10 }, exclusion: { layer: "exclusion", x: 12, y: 10 } }), { erased: 0, distant: 255, exclusion: 255 });
-    });
-
     async function prepareFillSource() {
       await page.evaluate(() => {
         originalCtx.fillStyle = "rgb(10, 10, 10)"; originalCtx.fillRect(0, 0, originalCanvas.width, originalCanvas.height);

@@ -121,9 +121,13 @@
       "sourceIds": [
         "SV-011"
       ],
-      "observation": "実行ボタンが操作でき、指定画像だけを保存内容で置き換える。",
+      "observation": "実行ボタンが操作でき、指定画像だけを保存内容で置き換える。パスとブラウザーからの読み込みが混在してもディレクトリ別連番は同じ親で続け、同じ原本の重複上書きは編集名が異なっても拒否する。",
       "status": "automated",
       "testIds": [
+        "python:tests.gallery.test_catalog_order_and_numbering.NumberedFilenameTests.test_directory_numbering_matches_browser_and_native_parents_before_overwrite",
+        "python:tests.gallery.test_catalog_order_and_numbering.NumberedFilenameTests.test_mixed_numbering_rejects_duplicate_original_even_when_renamed",
+        "python:tests.gallery.test_catalog_order_and_numbering.CatalogOrderAndSaveTests.test_mixed_directory_numbering_continues_after_file_drop",
+        "python:tests.gallery.test_catalog_order_and_numbering.CatalogOrderAndSaveTests.test_mixed_directory_numbering_cleans_up_browser_probes",
         "node:tests/test_browser_save_runtime.cjs::browser save runtime contracts > browser overwrite replaces only the selected source",
         "python:tests.test_settings_import_regressions.SettingsImportRegressionTests.test_live_drag_handle_overwrites_original_without_parent_picker",
         "python:tests.test_settings_import_regressions.SettingsImportRegressionTests.test_live_native_drag_overwrites_source_pixels_without_parent_picker",

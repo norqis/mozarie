@@ -348,7 +348,7 @@ nodeTest("interaction and catalog mutation controls", async () => {
   state.viewMode = "overview"; assert.equal(test.handleEditorKeydown(event("U")), false); assert.equal(test.navigationShortcutAction(event("P")), null); state.viewMode = "edit";
   state.images = []; test.handleNavigationKeydown(event("F")); test.handleNavigationKeydown(event("L"));
 
-  element("#boundaryModeMenu").hidden = false; document.activeElement = element("#boundaryModeMenu"); test.setTool("mosaic_eraser");
+  element("#boundaryModeMenu").hidden = false; document.activeElement = element("#boundaryModeMenu"); test.setTool("brush");
   const normalBlockSize = context.calculatedBlockSize; context.calculatedBlockSize = () => 0; test.updateBlockSizeDisplay(); context.calculatedBlockSize = normalBlockSize;
   const savedSettings = state.settings; state.settings = null; assert.equal(test.confirmationRequired("old"), true); assert.equal(test.confirmationRequired("candidateDelete"), false); state.settings = savedSettings;
   state.images = [{ id: "one" }]; images = state.images; state.settings.confirmations.clearMasks = false;

@@ -249,6 +249,88 @@ test("four-hundred-image traversal loads thumbnails lazily and does not review u
   });
 });
 
+test("overview skips passing thumbnails while loading visible cards during and after scrolling", { timeout: 60000 }, async () => {
+  const images = catalog(400);
+  await openFixture(images, async ({ page, url }) => {
+    const requests = new Set();
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith("/api/thumbnail/")) requests.add(path.split("/").at(-1));
+    });
+    await gotoCatalog(page, url, images.length);
+    await page.locator("#overviewButton").click();
+    await page.waitForFunction(() => document.querySelector(".overview-item img")?.naturalWidth > 0);
+    const passing = await page.locator("#overviewGrid").evaluate(async (grid) => {
+      grid.scrollTop = grid.scrollHeight / 2;
+      grid.dispatchEvent(new Event("scroll"));
+      await new Promise(requestAnimationFrame);
+      const bounds = grid.getBoundingClientRect();
+      const card = [...grid.querySelectorAll(".overview-item")].find((item) => {
+        const rect = item.getBoundingClientRect();
+        return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+      });
+      const result = { id: card.dataset.id, src: card.querySelector("img").src };
+      grid.scrollTop = grid.scrollHeight;
+      function keepScrolling() {
+        const bottom = grid.scrollHeight - grid.clientHeight;
+        if (grid.scrollTop < bottom - 2) return;
+        grid.scrollTop = grid.scrollTop >= bottom ? bottom - 2 : bottom;
+        requestAnimationFrame(keepScrolling);
+      }
+      requestAnimationFrame(keepScrolling);
+      return result;
+    });
+    assert.equal(passing.src, "", "a card passed in one frame does not start an image load");
+    await page.waitForFunction((id) => document.querySelector(`.overview-item[data-id="${id}"] img`)?.naturalWidth > 0, images.at(-1).id);
+    assert.equal(requests.has(passing.id), false, "a card passed in one frame makes no thumbnail request");
+    await page.locator("#overviewGrid").evaluate((grid) => { grid.scrollTop = grid.scrollHeight / 2; });
+    await page.waitForFunction((id) => document.querySelector(`.overview-item[data-id="${id}"] img`)?.naturalWidth > 0, passing.id);
+    assert.equal(requests.has(passing.id), true, "stopping at the same card loads it");
+  });
+});
+
+test("overview retries transient thumbnail errors once and ignores superseded requests", { timeout: 60000 }, async () => {
+  const images = catalog(3);
+  await openFixture(images, async ({ page, context, url }) => {
+    await gotoCatalog(page, url, images.length);
+    const requests = [0, 0, 0];
+    let oldRequest;
+    await context.route("**/api/thumbnail/*?v=overview*", async (route) => {
+      const target = new URL(route.request().url());
+      const index = images.findIndex(({ id }) => target.pathname.endsWith(id));
+      requests[index]++;
+      if (index === 1 && requests[index] === 1) { oldRequest = route; return; }
+      if ((index === 0 && requests[index] === 1) || (index === 2 && requests[index] <= 2)) {
+        await route.fulfill({ status: 503, body: "" });
+      } else await route.fulfill({ contentType: "image/png", body: png });
+    });
+    await page.evaluate(() => { for (const record of state.images) record.assetVersion = "overview"; });
+    await page.locator("#overviewButton").click();
+    const cards = page.locator(".overview-item");
+    const retry = cards.nth(2).locator(".thumbnail-error");
+    await retry.waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.querySelector(".overview-item img")?.naturalWidth === 2);
+    assert.deepEqual(requests, [2, 1, 2]);
+    assert.equal(await cards.first().locator(".thumbnail-error").isVisible(), false);
+    await page.evaluate(() => { state.images[1].assetVersion = "overview-new"; });
+    await page.locator("#overviewLargerButton").click();
+    await page.waitForFunction(() => document.querySelectorAll(".overview-item img")[1].currentSrc.endsWith("?v=overview-new"));
+    await oldRequest.fulfill({ status: 503, body: "" });
+    await cards.nth(1).locator("img").evaluate((image) => image.decode());
+    assert.equal(await cards.nth(1).locator(".thumbnail-error").isVisible(), false);
+    assert.equal(await retry.isVisible(), true, "resizing keeps a persistent failure available for manual retry");
+    assert.deepEqual(requests, [2, 2, 2]);
+    await retry.click();
+    await cards.nth(2).locator("img").evaluate((image) => image.decode());
+    assert.deepEqual(requests, [2, 2, 3]);
+    await page.locator("#closeOverviewButton").click();
+    await page.locator("#overviewButton").click();
+    await page.waitForFunction(() => document.querySelectorAll(".overview-item img").length === 3 &&
+      [...document.querySelectorAll(".overview-item img")].every((image) => image.naturalWidth === 2));
+    assert.equal(await page.locator(".overview-item .thumbnail-error:visible").count(), 0);
+  });
+});
+
 test("missing originals and failed thumbnails stay local and recover only on explicit retry", { timeout: 60000 }, async () => {
   const images = catalog(4);
   const missingId = images[1].id;
@@ -265,7 +347,7 @@ test("missing originals and failed thumbnails stay local and recover only on exp
     });
     await context.route(`**/api/thumbnail/${failedThumbnailId}*`, async (route) => {
       failedThumbnailRequests += 1;
-      if (failedThumbnailRequests === 1) await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error_code: "internal_error" }) });
+      if (failedThumbnailRequests <= 2) await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error_code: "internal_error" }) });
       else await route.fulfill({ status: 200, contentType: "image/png", body: png });
     });
     await gotoCatalog(page, url, images.length);
@@ -277,7 +359,7 @@ test("missing originals and failed thumbnails stay local and recover only on exp
       const card = document.querySelector(`.gallery-item[data-id="${id}"]`);
       return card?.querySelector("img")?.naturalWidth > 0 && card.querySelector(".thumbnail-error")?.hidden;
     }, failedThumbnailId);
-    assert.equal(failedThumbnailRequests, 2, "the failed card alone retries once and then displays its image");
+    assert.equal(failedThumbnailRequests, 3, "one automatic and one explicit retry restore the failed card");
 
     await page.locator(`.gallery-item[data-id="${images[0].id}"]`).click();
     await page.waitForFunction((id) => state.currentId === id && state.currentImage, images[0].id);

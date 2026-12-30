@@ -962,12 +962,9 @@ nodeTest("editor masks, fill, candidates, and history", async (t) => {
   test.enableManualLayerForTool("brush"); test.enableManualLayerForTool("eraser"); test.enableManualLayerForTool("exclude_eraser");
   assert.deepEqual([state.manualEnabled, state.manualExclusionEnabled, state.manualExclusionEraseEnabled], [true, true, true], "each manual tool enables only its editable layer");
   state.manualExclusionForced = true;
-  test.paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, { x: 1, y: 1 }, { x: 2, y: 2 }, "mosaic_eraser", 3);
-  test.paintStrokePath([{ x: 1, y: 1 }, { x: 2, y: 2 }], "mosaic_eraser", 3);
   test.paintStrokePath([{ x: 1, y: 1 }, { x: 2, y: 2 }], "exclude_eraser", 3);
   test.paintStrokePath([{ x: 1, y: 1 }, { x: 2, y: 2 }], "eraser", 3);
   test.paintFillSpans(addCtx, exclusionCtx, exclusionEraseCtx, [1, 1, 3], "bucket");
-  assert.ok(addCtx.calls.includes("stroke:destination-out"), "mosaic erase uses the add-layer erase operation");
   assert.equal(test.historyWeight({ spans: new Uint8Array(16) }), 16, "history weight prefers compact fill span byte length");
   assert.equal(test.historyWeight({ points: [{}, {}] }), 32, "stroke history weight tracks its point list");
 

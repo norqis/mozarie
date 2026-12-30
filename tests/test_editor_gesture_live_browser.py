@@ -105,7 +105,7 @@ class LiveEditorGestureBrowserTests(unittest.TestCase):
             output = output_image.convert("RGB")
             self.assertNotEqual(output.getpixel((9, 9)), source.getpixel((9, 9)), "the committed candidate is mosaicked")
             self.assertEqual(output.getpixel((16, 10)), source.getpixel((16, 10)), "an uncommitted padding preview never reaches output")
-            self.assertEqual(output.getpixel((48, 8)), source.getpixel((48, 8)), "mosaic erasing removes the clicked brush stamp")
+            self.assertEqual(output.getpixel((48, 8)), source.getpixel((48, 8)), "Undo removes the clicked brush stamp")
             self.assertEqual(output.getpixel((41, 30)), source.getpixel((41, 30)), "forced exclusion removes mosaic at its untouched point")
             self.assertNotEqual(output.getpixel((47, 30)), source.getpixel((47, 30)), "exclusion erase restores the underlying brush mosaic")
             self.assertNotEqual(output.getpixel((54, 30)), source.getpixel((54, 30)), "the real drag remains in the saved mosaic mask")

@@ -8,7 +8,6 @@ function thumbnailObserver(scope) {
 }
 function thumbnailSource(record) { const version = imageAssetVersion(record); return `/api/thumbnail/${encodeURIComponent(record.id)}${version ? `?v=${encodeURIComponent(version)}` : ""}`; }
 function thumbnailFailure(image) {
-  delete image.dataset.loaded;
   const notice = image.closest?.(".gallery-item, .overview-item")?.querySelector(".thumbnail-error");
   if (!notice) return;
   notice.hidden = false;
@@ -21,20 +20,23 @@ function thumbnailFailure(image) {
   notice.setAttribute("role", "button"); notice.tabIndex = 0;
 }
 function retryThumbnail(image) {
-  const notice = image.closest?.(".gallery-item, .overview-item")?.querySelector(".thumbnail-error");
-  if (notice) notice.hidden = true;
   delete image.dataset.loaded;
-  image.removeAttribute("src");
-  loadThumbnail(image);
+  loadThumbnail(image, false);
 }
-function loadThumbnail(image) {
+function loadThumbnail(image, autoRetry = true) {
   const source = image.dataset.src;
   if (!source || image.dataset.loaded === source) return;
   const notice = image.closest?.(".gallery-item, .overview-item")?.querySelector(".thumbnail-error");
   if (notice) notice.hidden = true;
+  // Keep the attempted URL through a final failure so a redraw cannot retry it.
   image.dataset.loaded = source;
-  image.onerror = () => thumbnailFailure(image);
-  image.onload = () => { if (image.dataset.loaded === source) image.onerror = null; };
+  image.onerror = () => {
+    if (image.dataset.src !== source || image.complete === false || image.naturalWidth) return;
+    image.onload = image.onerror = null;
+    if (autoRetry) retryThumbnail(image);
+    else thumbnailFailure(image);
+  };
+  image.onload = () => { if (image.dataset.src === source) image.onload = image.onerror = null; };
   image.src = source;
 }
 function observeThumbnail(image, record, scope = "gallery") {
@@ -42,10 +44,19 @@ function observeThumbnail(image, record, scope = "gallery") {
   if (image.dataset.src !== source) forgetThumbnail(image);
   image.draggable = false;
   image.dataset.src = source; image.loading = "lazy"; image.decoding = "async";
-  if (image.dataset.loaded === source) return;
+  if (scope === "overview" || image.dataset.loaded === source) return;
   thumbnailObserver(scope).observe(image);
 }
-function forgetThumbnail(image) { if (!image) return; for (const observer of thumbnailObservers.values()) observer.unobserve(image); image.removeAttribute?.("src"); image.dataset.src = ""; delete image.dataset.loaded; const notice = image.closest?.(".gallery-item, .overview-item")?.querySelector(".thumbnail-error"); if (notice) notice.hidden = true; }
+function forgetThumbnail(image) {
+  if (!image) return;
+  for (const observer of thumbnailObservers.values()) observer.unobserve(image);
+  image.onload = image.onerror = null;
+  image.removeAttribute?.("src");
+  image.dataset.src = "";
+  delete image.dataset.loaded;
+  const notice = image.closest?.(".gallery-item, .overview-item")?.querySelector(".thumbnail-error");
+  if (notice) notice.hidden = true;
+}
 
 function catalogWindow(scope, container, nodes, options) {
   let windowState = catalogWindows.get(scope);
@@ -59,7 +70,15 @@ function catalogWindow(scope, container, nodes, options) {
   windowState = { scope, container, nodes, spacer, options, images: [], rows: new Map(), frame: 0, focusId: null };
   const schedule = () => {
     if (windowState.frame) return;
-    windowState.frame = requestAnimationFrame(() => { windowState.frame = 0; renderCatalogWindow(windowState); });
+    windowState.frame = requestAnimationFrame(() => {
+      windowState.frame = 0;
+      const deferred = [];
+      renderCatalogWindow(windowState, deferred);
+      if (deferred.length) requestAnimationFrame(() => {
+        // A pending scroll will load retained cards and discard those we passed.
+        if (!windowState.frame) for (const preview of deferred) loadThumbnail(preview);
+      });
+    });
   };
   container.addEventListener("scroll", schedule, { passive: true });
   if (typeof window !== "undefined") window.addEventListener?.("resize", () => renderCatalogWindow(windowState));
@@ -115,9 +134,10 @@ function catalogRow(windowState, row, layout) {
   return rowNode;
 }
 
-function setCatalogNode(windowState, image, index, layout, rowNode) {
+function setCatalogNode(windowState, image, index, layout, rowNode, deferred) {
   const { scope, nodes, options } = windowState;
   let item = nodes.get(image.id); let cell = item?.parentNode;
+  const defer = deferred && !item;
   if (!item) {
     item = document.querySelector(options.template).content.firstElementChild.cloneNode(true); cell = document.createElement("div"); cell.className = "catalog-window-cell"; cell.setAttribute("role", "gridcell"); cell.append(item); nodes.set(image.id, item);
   }
@@ -136,10 +156,11 @@ function setCatalogNode(windowState, image, index, layout, rowNode) {
   const preview = item.querySelector("img"); observeThumbnail(preview, image, scope); preview.alt = displayPath;
   const flipH = (image.flipH === true) !== (image.sourceFlipH === true); const flipV = (image.flipV === true) !== (image.sourceFlipV === true);
   preview.style.transform = flipH || flipV ? `scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})` : "";
-  // Overview is initially rendered in a hidden panel.  Some Chromium builds
-  // do not deliver that first IntersectionObserver entry after it becomes
-  // visible, so load its small mounted window immediately.
-  if (scope === "overview") loadThumbnail(preview);
+  // Opening the hidden overview cannot rely on an initial intersection event.
+  if (scope === "overview") {
+    if (defer) deferred.push(preview);
+    else loadThumbnail(preview);
+  }
   const reviewed = isReviewed(image);
   const statusLabel = t(isHidden(image) ? "review.hidden" : reviewed ? "review.reviewedBadge" : "review.unreviewedBadge");
   item.classList.toggle("reviewed", reviewed && !isHidden(image));
@@ -195,7 +216,7 @@ function focusCatalogIndex(windowState, index, event = null) {
   if (windowState.scope === "overview" && state.batchMode && event?.shiftKey) selectOverviewImage(image.id, event);
 }
 
-function renderCatalogWindow(windowState) {
+function renderCatalogWindow(windowState, deferred) {
   const { container, nodes, spacer, options } = windowState;
   const viewport = Number(container.clientHeight);
   if (!viewport) return null;
@@ -222,7 +243,7 @@ function renderCatalogWindow(windowState) {
     const rowNode = catalogRow(windowState, row, layout); const rowStart = row * layout.columns;
     if (rowNode.previousElementSibling !== previousRow) container.insertBefore(rowNode, previousRow.nextElementSibling);
     previousRow = rowNode;
-    for (let index = rowStart; index < Math.min(windowState.images.length, rowStart + layout.columns); index += 1) setCatalogNode(windowState, windowState.images[index], index, layout, rowNode);
+    for (let index = rowStart; index < Math.min(windowState.images.length, rowStart + layout.columns); index += 1) setCatalogNode(windowState, windowState.images[index], index, layout, rowNode, deferred);
   }
   for (const item of nodes.values()) item.style.visibility = "";
   if (clearedHover) syncResourceOwnership();

@@ -21,7 +21,7 @@ async function main() {
       const rect = canvas.getBoundingClientRect();
       return [15, 32, 49].map((x) => ({ x: rect.left + state.view.x + x * state.view.scale, y: rect.top + state.view.y + 30 * state.view.scale }));
     });
-    const pixels = () => page.evaluate(() => [15, 32, 49].map((x) => addCtx.getImageData(x, 30, 1, 1).data[3]));
+    const pixels = (exclusion = false) => page.evaluate((exclusion) => [15, 32, 49].map((x) => (exclusion ? exclusionCtx : addCtx).getImageData(x, 30, 1, 1).data[3]), exclusion);
     const click = (index) => page.mouse.click(coordinates[index].x, coordinates[index].y);
     const flush = () => page.evaluate(async () => { await flushWorkspaceDraft(state.currentId); await refreshProjectHistory(); });
     const history = async (direction, expected) => {
@@ -88,14 +88,16 @@ async function main() {
     assert.equal(await enabled.getAttribute("aria-pressed"), "false");
     await history("undo", [255, 255, 255]);
     assert.equal(await enabled.getAttribute("aria-pressed"), "true");
-    await page.locator("#mosaicEraserTool").click();
+    await page.locator("#eraserTool").click();
     await page.locator("#brushSize").fill("3");
     await page.locator("#brushSize").dispatchEvent("input");
     await click(0); await click(1);
     await flush();
-    assert.deepEqual(await pixels(), [0, 0, 255]);
-    await history("undo", [0, 255, 255]);
+    assert.deepEqual(await pixels(true), [255, 255, 0]);
     await history("undo", [255, 255, 255]);
+    assert.deepEqual(await pixels(true), [255, 0, 0]);
+    await history("undo", [255, 255, 255]);
+    assert.deepEqual(await pixels(true), [0, 0, 0]);
     await page.locator(".candidate-row-manual-apply .candidate-delete").click();
     await flush();
     assert.deepEqual(await pixels(), [0, 0, 0]);

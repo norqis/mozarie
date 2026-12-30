@@ -126,7 +126,7 @@ function setFluidExclusionEnabled(enabled) {
   if (stateLabel) stateLabel.textContent = t(enabled ? "settings.on" : "settings.off");
 }
 
-function toolRailItems() { return ["#brushTool", "#bucketTool", "#mosaicAreaBucketTool", "#mosaicEncloseTool", "#mosaicEraserTool", "#boundaryTool", "#eraserTool", "#excludeBucketTool", "#excludeAreaBucketTool", "#excludeEncloseTool", "#excludeEraserTool", "#singleViewButton", "#compareViewButton", "#fitButton", "#undoButton", "#redoButton", "#flipHorizontalButton", "#flipVerticalButton", "#mosaicPreviewButton"].map($); }
+function toolRailItems() { return ["#brushTool", "#bucketTool", "#mosaicAreaBucketTool", "#mosaicEncloseTool", "#boundaryTool", "#eraserTool", "#excludeBucketTool", "#excludeAreaBucketTool", "#excludeEncloseTool", "#excludeEraserTool", "#singleViewButton", "#compareViewButton", "#fitButton", "#undoButton", "#redoButton", "#flipHorizontalButton", "#flipVerticalButton", "#mosaicPreviewButton"].map($); }
 
 function setToolRailTabStop(activeItem = null) {
   const items = toolRailItems().filter((item) => !item.disabled);
@@ -248,7 +248,7 @@ const SHORTCUT_LABELS = { previous: "settings.shortcut.previous", next: "setting
 Object.assign(SHORTCUT_LABELS, {
   cycleMosaicTool: "settings.shortcut.cycleMosaicTool", cycleExclusionTool: "settings.shortcut.cycleExclusionTool",
   mosaicAreaBucket: "editor.mosaicAreaBucket", mosaicEnclose: "editor.mosaicEnclose", exclusionAreaBucket: "editor.excludeAreaBucket", exclusionEnclose: "editor.excludeEnclose",
-  mosaicBrush: "editor.brush", mosaicFill: "editor.mosaicFill", mosaicEraser: "editor.mosaicEraser",
+  mosaicBrush: "editor.brush", mosaicFill: "editor.mosaicFill",
   boundaryMenu: "editor.boundary", boundaryRectangle: "boundary.rectangle", boundaryPolygon: "boundary.polygon", boundaryBrush: "boundary.brush",
   exclusionBrush: "editor.eraser", exclusionFill: "editor.excludeFill", exclusionEraser: "editor.excludeEraser",
   singleView: "editor.singleView", compareView: "editor.compareView", fitView: "editor.fit",

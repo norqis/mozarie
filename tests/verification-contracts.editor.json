@@ -51,11 +51,8 @@
         "ED-003"
       ],
       "observation": "モザイク消しゴムで既存モザイクを左ドラッグ → 通過範囲のモザイクを消し、離れた範囲と除外を保持する",
-      "status": "automated",
-      "testIds": [
-        "node:tests/test_editor_basic_tools_e2e.cjs::basic editor tools keep their pixel-layer contracts > ED-003 mosaic eraser removes only its swept mosaic pixels",
-        "node:tests/test_editor_brush_padding_e2e.cjs::brush boundaries survive candidate padding preview transitions > mosaic_eraser cancels padding without retaining the expanded contour outside its circle"
-      ]
+      "status": "retired",
+      "retirementReason": "モザイク消しゴムの廃止により、この操作は検証対象外。除外ブラシと除外消しゴムの動作はED-005とED-007で検証する。"
     },
     {
       "key": "ED-004.1",
@@ -1541,10 +1538,10 @@
       "sourceIds": [
         "ED-105"
       ],
-      "observation": "モザイク、モザイク消しゴム、除外、除外消しゴム、境界ブラシを各1回クリックする → ドラッグなしでもカーソル円と同じ半径だけを描画または消去し、各クリックは1回のUndoになる",
+      "observation": "モザイク、除外、除外消しゴム、境界ブラシを各1回クリックする → ドラッグなしでもカーソル円と同じ半径だけを描画または消去し、各クリックは1回のUndoになる",
       "status": "automated",
       "testIds": [
-        "node:tests/test_editor_direct_observations_e2e.cjs::direct editor boundary and gesture observations > ED-105.1 all five point tools stamp once and one Undo reverses each click"
+        "node:tests/test_editor_direct_observations_e2e.cjs::direct editor boundary and gesture observations > ED-105.1 all point tools stamp once and one Undo reverses each click"
       ]
     },
     {
@@ -1606,7 +1603,7 @@
       "sourceIds": [
         "ED-110"
       ],
-      "observation": "モザイク消去、除外追加、除外消去をそれぞれ直線、90度、鋭角折返しでドラッグし、カーソル外control pixelを確認してUndo→Redoする → 追加側と消去側のどちらも円の掃引外を変更せず、Undo→Redo後も同じ形になる",
+      "observation": "除外の追加と消去をそれぞれ直線、90度、鋭角折返しでドラッグし、カーソル外control pixelを確認してUndo→Redoする → 追加側と消去側のどちらも円の掃引外を変更せず、Undo→Redo後も同じ形になる",
       "status": "automated",
       "testIds": [
         "node:tests/test_editor_direct_observations_e2e.cjs::direct editor boundary and gesture observations > ED-110.1 erasing and exclusion strokes keep control pixels and round-trip exactly"
@@ -1971,7 +1968,7 @@
       "sourceIds": [
         "ED-129"
       ],
-      "observation": "余白からのモザイク・除外と両消しゴム、境界矩形・境界ブラシのドラッグは画像と重なる部分だけを編集する。重ならなければ筆跡・境界・Undo履歴を作らず、バケツと4点境界は余白クリックを無視する",
+      "observation": "余白からのモザイク・除外・除外消しゴム、境界矩形・境界ブラシのドラッグは画像と重なる部分だけを編集する。重ならなければ筆跡・境界・Undo履歴を作らず、バケツと4点境界は余白クリックを無視する",
       "status": "automated",
       "testIds": [
         "node:tests/test_editor_direct_observations_e2e.cjs::direct editor boundary and gesture observations > ED-129.1 drags from empty margins edit only the intersection with the image",

@@ -50,7 +50,7 @@ test("brush boundaries survive candidate padding preview transitions", { timeout
   const fixture = await startFixtureServer(); const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } }); const page = await context.newPage();
   try {
-    for (const tool of ["brush", "eraser", "mosaic_eraser", "exclude_eraser"]) await t.test(`${tool} cancels padding without retaining the expanded contour outside its circle`, async () => {
+    for (const tool of ["brush", "eraser", "exclude_eraser"]) await t.test(`${tool} cancels padding without retaining the expanded contour outside its circle`, async () => {
       await setup(page, fixture.url); const before = await snapshot(page);
       await page.evaluate((tool) => setTool(tool), tool);
       await page.locator('[data-candidate-blink-id="synthetic"] .candidate-padding-button').click();

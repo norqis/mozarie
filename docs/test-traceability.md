@@ -12,7 +12,9 @@ WS-123・WS-125・WS-126・WS-142 の `test_unnamed_folder_reload.py` と `works
 
 SV-011.1 の `tests/gallery/test_catalog_reorder_e2e.cjs` はディレクトリ別連番の初期オフ、連番との有効状態の連動、保存準備失敗からの復帰を確認する。実Chromiumで同名の別フォルダー、同じフォルダーを再取得したハンドル、同一ハンドルを区別して送信する。さらに `test_browser_overwrite_restarts_numbering_per_actual_parent` は実HTTPで交互に並んだ画像を上書きし、両フォルダーに 01.png・02.png だけが残り、それぞれの画像バイト列が一致することを確認する。
 
-ED-025.1 の `test_editor_direct_observations_e2e.cjs` はモザイク・除外と両消しゴムで画像外のクリックを検証する。円が重なった画素だけが変わり、完全に外れた場合は履歴も変わらない。角、画像外からのドラッグ、取り消しとやり直し、左右反転した拡大比較表示でも画素を確認する。
+ED-003.1 はモザイク消しゴムの廃止に伴い検証対象外とした。ED-005・ED-007 は除外ブラシでモザイクを外し、除外消しゴムで下のモザイクを再表示する操作を検証する。ED-105.1 はモザイク・除外・除外消しゴム・境界ブラシの各クリックで、カーソル円の範囲だけが変わり、1回の取り消しで元に戻ることを確認する。
+
+ED-025.1 の `test_editor_direct_observations_e2e.cjs` はモザイク・除外・除外消しゴムで画像外のクリックを検証する。円が重なった画素だけが変わり、完全に外れた場合は履歴も変わらない。角、画像外からのドラッグ、取り消しとやり直し、左右反転した拡大比較表示でも画素を確認する。
 
 WS-099.3・WS-101.2 の `saving/test_renamed_source_recovery_e2e.cjs` は、起動時の保存ACKを実HTTP境界で保留し、その間に同じPJのJPG元画像を再読込しても元ファイル参照を失わないことを実IndexedDB・OPFSで確認する。遅れた初回一覧応答も、後から開いたPJとルートを上書きしない。通常の起動復旧と保存ACK・削除復旧は引き続き実行し、固定待機の延長で競合を隠さない。
 
@@ -105,19 +107,19 @@ SV-058.1 の2万画像性能試験は、一覧・編集画面を往復する各�
 
 | 分野 | 自動 | 手動 | 対象外 | 合計 |
 | --- | ---: | ---: | ---: | ---: |
-| 起動・読み込み・一覧・プロジェクト | 216 | 0 | 19 | 235 |
-| 描画・境界・候補・表示・履歴 | 173 | 0 | 2 | 175 |
-| 検出・モデル・設定・ショートカット | 203 | 0 | 18 | 221 |
-| 保存・書き出し・異常時・リリース | 122 | 0 | 16 | 138 |
+| 起動・読み込み・一覧・プロジェクト | 217 | 0 | 22 | 239 |
+| 描画・境界・候補・表示・履歴 | 180 | 0 | 3 | 183 |
+| 検出・モデル・設定・ショートカット | 206 | 0 | 18 | 224 |
+| 保存・書き出し・異常時・リリース | 125 | 0 | 16 | 141 |
 | 通信・対象の組合せ・プロジェクトデータ | 474 | 0 | 5 | 479 |
 | 画像反転・保存形式・メタ情報 | 150 | 0 | 3 | 153 |
-| **合計** | **1,338** | **0** | **63** | **1,401** |
+| **合計** | **1,352** | **0** | **67** | **1,419** |
 
 件数は契約JSONの `observations[].status` から集計した値です。変更時はこの表も同じコミットで更新します。
 
 ブラシの円外保持と候補枠プレビューの取消は `test_editor_brush_padding_e2e.cjs` で、合成画像・実ポインタードラッグ・実Worker出力・保存用PNG・Undoを画素単位で照合する。候補枠の長押しは押下中の複数回の輪郭更新、最新値の確定、失敗時の復元、操作中断時の停止を自動確認する。ブラシ径1〜300pxとShiftホイールの上下限は `test_editor_basic_tools_e2e.cjs` で表示・カーソル・値を確認する。
 
-`test_editor_gesture_live_browser.py` は実ブラウザーのクリック・ドラッグを実HTTP、SQLite履歴、PNG保存まで通し、候補枠取消、4種の手描き、Undo・Redo、PJ再開直後の再編集とUndo、元画像不変を画素単位で照合する。
+`test_editor_gesture_live_browser.py` は実ブラウザーのクリック・ドラッグを実HTTP、SQLite履歴、PNG保存まで通し、候補枠取消、モザイク・除外・除外消しゴムの手描き操作、Undo・Redo、PJ再開直後の再編集とUndo、元画像不変を画素単位で照合する。
 
 ED-114.2 の画像間の手描き・履歴保持は `editor/test_draft_transition_e2e.cjs` でも確認する。実ChromiumのPNG変換を保留して画像を往復・連続選択し、変換完了まで元画像を維持して最後の選択だけを表示する。変換失敗時は選択・画素を保ち、追加・除外・除外消去の変更領域と履歴基底を再試行へ引き継ぎ、再選択後の画素とUndo・Redoを照合する。履歴を持たないAPI応答には空の履歴を捏造せず、3層PNGをローカル履歴の基底にする。通常の無名・名前付き作業はともに永続履歴を使い、`test_editor_gesture_live_browser.py` で実HTTP・SQLiteを通した連続選択、3層の初回表示、初編集のUndo・Redo、ページ再読込後の画素保持を確認する。
 
@@ -214,7 +216,7 @@ node --test tests/test_verification_contracts.cjs
 | 操作別と全体のOFF、入力中・ダイアログ・処理中・閲覧専用・無効ボタン・画像切替・描画中の抑止 | 同ファイルの `toolbar shortcuts obey per-action global focus modal busy and disabled controls` |
 | 全体スイッチのOFFを保存・再読込するとQがツールを切り替えず、ONで再保存すると切り替わる | 同ファイルの `saved global shortcut switch disables and restores real tool keys after reload` |
 | キー欄の右側のON/OFFスイッチ、右端揃え・下線・交互背景、Tab移動、変更と再読み込み | 同ファイルの `shortcut switches align after key inputs and preserve remapped disabled bindings after reload` |
-| 旧設定の独自キーと有効状態を保持し、新キーの衝突時は未使用キーをOFFで追加、重複保存拒否 | `tests.test_config.SettingsTests.test_toolbar_shortcuts_defaults_are_complete_unique_and_round_trip`、`test_toolbar_shortcuts_migrate_without_claiming_custom_keys` |
+| 廃止ツールの割当を含む旧設定でもモザイク筆の独自キーを保持し、既存操作の有効状態を維持。新キーの衝突時は未使用キーをOFFで追加し、重複保存を拒否 | `tests.test_config.SettingsTests.test_toolbar_shortcuts_defaults_are_complete_unique_and_round_trip`、`test_toolbar_shortcuts_migrate_without_claiming_custom_keys` |
 
 ## 設定・ブラウザー取り込みの回帰境界
 
@@ -319,6 +321,10 @@ DI-189.1 は実HTTP接続でJSONの一時保存作成／途中書込みを失敗
 
 ## 画像一覧の順序と連番保存
 
+DI-006.1 は `tests/test_data_integrity_catalog_contracts_e2e.cjs` で、400件の画像一覧で1フレームだけ表示されたカードにはサムネイルを要求せず、スクロール中でも表示が続く末尾のカードは読み込むことを確認する。通過したカードに戻って停止すると、そのサムネイルを取得して表示する。
+
+DI-008.2・DI-009c.1・DI-009c.2 は `tests/test_data_integrity_catalog_contracts_e2e.cjs` で、サムネイル取得に失敗すると自動で1回だけ再試行し、古い要求の失敗が更新後の画像に影響しないことを確認する。再度失敗したカードだけに手動再試行を表示し、拡大後も表示を保ち、再試行成功後は一覧を開き直しても画像が表示される。`tests/gallery/test_gallery_and_save_runtime.cjs` では初回失敗時に案内を出さず、再度失敗すると手動再試行を操作できることを確認する。
+
 DI-050.1・DI-185.2・WS-010.2 は `gallery/test_catalog_reorder_e2e.cjs` で画像一覧の実ホイールスクロール、画像名・寸法がカード内に表示されること、仮想表示件数、画像DOMの標準ドラッグ禁止、専用モードの前後・先頭末尾・キーボード・ポインター移動、フィルター内の前後移動、端での自動スクロール、取消・適用・保存失敗後の再試行を検証する。古い一覧の適用と再取得がともに失敗しても、仮の順序を破棄してエラーを表示する。編集中の順序は元一覧を変えず、適用後に左一覧と保存対象の順序へ反映する。新しい各ボタンと連番のON/OFF・入力・位置セレクトはUI操作台帳にも登録する。
 
 ED-050.2 は `gallery/test_catalog_reorder_e2e.cjs` で左一覧の幅をキーボードで広げたときと最小にしたときの「画像一覧」の幅と並べ替えボタンの位置を比較し、左詰めと狭幅時の折り返しを確認する。
@@ -420,7 +426,7 @@ SD-096.1 は `test_settings_dialog_e2e.cjs` で、起動時とバックグラウ
 
 ## 余白からのドラッグ
 
-ED-129.1 の `test_editor_direct_observations_e2e.cjs` は余白からのドラッグでモザイク・除外と両消しゴムが画像端から効くこと、1回の取消で元の画素に戻ること、境界矩形・境界ブラシの領域が画像内に収まることを確認する。画像に届かない操作ではマスク・履歴・境界を変更しない。`test_startup_catalog_and_detection_controls.cjs` は余白でのドラッグ開始と取消、バケツと4点境界の余白クリックの無視を検証する。
+ED-129.1 の `test_editor_direct_observations_e2e.cjs` は余白からのドラッグでモザイク・除外・除外消しゴムが画像端から効くこと、1回の取消で元の画素に戻ること、境界矩形・境界ブラシの領域が画像内に収まることを確認する。画像に届かない操作ではマスク・履歴・境界を変更しない。`test_startup_catalog_and_detection_controls.cjs` は余白でのドラッグ開始と取消、バケツと4点境界の余白クリックの無視を検証する。
 
 ## 閉領域バケツ・囲み塗り・部分置換
 
@@ -479,5 +485,7 @@ WS-080 のプロジェクト削除は `tests/workspace/test_project_manager_deta
 `tests/test_browser_save_runtime.cjs` は、親フォルダーの選択をまとめて再試行でも再利用し、同じハンドルの比較を繰り返さないこと、コピーの保存先階層設定が反映されてから連番を要求することを確認する。`tests/gallery/test_catalog_reorder_e2e.cjs` は、チェックボックスの初期値と有効状態、同名フォルダーと同じ親を指す別ハンドルの区別をChromiumで確認する。
 
 `tests/gallery/test_catalog_order_and_numbering.py` の `test_directory_numbering_*` は、選択順にフォルダー単位で連番を振り、各フォルダーの最大件数で桁数を判定することを確認する。上書きは元画像の親フォルダーまたはブラウザーで判別したグループ、コピーは保存先の階層設定に従う。ループバックで保存名を取得し、コピーと上書き後の画像データを照合する。
+
+SV-011.1 は同ファイルで、パスから読み込んだ画像とブラウザーで追加した画像を混ぜて上書きする場合に、同じ親フォルダーでは連番を続け、同名の別フォルダーでは個別に採番することを確認する。専用ウィンドウではドロップ時の応答で受け取った親パスを保持し、照合に使う。親パスが不明な場合に限り、照合用の一時フォルダーを作成して回収する。同じ原本を両方から追加した場合は、編集名やディレクトリ別連番の設定にかかわらず上書きを衝突として拒否し、コピー用の連番は生成できる。
 
 `test_legacy_shared_browser_source_rejects_collisions_before_writes_and_allows_swaps` は旧版の読み込み元が同一の画像について、選択内の重複と未復元を含む対象外の登録名との衝突を保存開始前に拒否し、選択画像間の名前交換は許可することを確認する。
