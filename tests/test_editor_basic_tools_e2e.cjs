@@ -219,6 +219,51 @@ nodeTest("basic editor tools keep their pixel-layer contracts", { timeout: 45000
       ]);
       await page.locator("#mosaicHelpCloseButton").click(); assert.equal(await page.locator("#mosaicHelpDialog").evaluate((node) => node.open), false); assert.equal(await page.locator("#editorCanvas").isVisible(), true);
     });
+
+    await t.test("ED-001 repeated strokes keep preview colors stable at brush edges and over existing mosaic", async () => {
+      await resetLayers(page);
+      await page.locator("#brushTool").click();
+      await page.locator("#brushSize").fill("11"); await page.locator("#brushSize").dispatchEvent("input");
+      await page.evaluate(() => {
+        releaseMosaicPreview(); clearCandidateBlink(); state.mosaicPreviewEnabled = true;
+        Object.assign(state.view, { x: 100, y: 100, scale: 1 });
+        originalCtx.fillStyle = "#fff"; originalCtx.fillRect(0, 0, 100, 80);
+        originalCtx.fillStyle = "#000";
+        for (let x = 0; x < 100; x += 4) originalCtx.fillRect(x, 0, 2, 80);
+        const mask = document.createElement("canvas"); mask.width = 100; mask.height = 80;
+        mask.getContext("2d").fillRect(60, 20, 32, 40);
+        state.candidates = [{ id: "existing", role: "apply", enabled: true }];
+        state.candidateImages.set("existing", mask);
+        markMaskDirty(); flushMaskComposition(); requestMosaicPreview();
+      });
+      const sample = async () => {
+        await page.waitForFunction(() => !state.activeStroke && state.mosaicSourceId && !state.mosaicWorkerBusy && !state.mosaicPending && !state.mosaicPreviewRequested);
+        return page.evaluate(() => {
+          flushRender();
+          const pixel = (x, y) => ({
+            alpha: combinedCtx.getImageData(x, y, 1, 1).data[3],
+            mosaic: mosaicCtx.getImageData(x, y, 1, 1).data[0],
+            preview: ctx.getImageData(state.view.x + x, state.view.y + y, 1, 1).data[0],
+          });
+          return { edge: pixel(42, 34), center: pixel(42, 40), existing: pixel(70, 34), outside: pixel(42, 33) };
+        });
+      };
+      const before = await sample();
+      const stroke = () => dragImage(page, { x: 20, y: 40 }, { x: 80, y: 40 });
+      await stroke();
+      const first = await sample();
+      assert.deepEqual(first.existing, before.existing);
+      assert.deepEqual(first.outside, before.outside);
+      for (let i = 0; i < 4; i++) {
+        await stroke();
+        assert.deepEqual(await sample(), first);
+      }
+      for (const key of ["edge", "center", "existing"]) {
+        assert.equal(first[key].alpha, 255);
+        assert.equal(first[key].preview, first[key].mosaic);
+        assert.ok(first[key].preview > 0 && first[key].preview < 255);
+      }
+    });
   } finally {
     await context.close(); await browser.close(); fixture.server.closeAllConnections(); await closeServer(fixture.server);
   }

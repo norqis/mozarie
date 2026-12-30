@@ -249,6 +249,51 @@ test("four-hundred-image traversal loads thumbnails lazily and does not review u
   });
 });
 
+test("editor actions follow the current id across record replacement and reorder", { timeout: 60000 }, async () => {
+  const images = catalog(3);
+  await openFixture(images, async ({ page, url }) => {
+    await gotoCatalog(page, url, images.length);
+    await page.locator(".gallery-item").last().click();
+    await page.waitForFunction((id) => state.currentId === id && state.currentImage && !document.querySelector("#saveButton").disabled, images.at(-1).id);
+    await page.evaluate(() => {
+      state.images = state.images.map((record) => record.id === state.currentId ? { ...record, sourceDimensionsChanged: true } : record);
+      updateActionButtons();
+    });
+    assert.equal(await page.locator("#saveButton").isDisabled(), true);
+    await page.evaluate(() => { state.images = [...state.images].reverse(); updateActionButtons(); });
+    assert.equal(await page.locator("#saveButton").isDisabled(), true, "the replacement remains locked after its position changes");
+    await page.locator(".gallery-item").first().click();
+    await page.waitForFunction((id) => state.currentId === id && state.currentImage && !document.querySelector("#saveButton").disabled, images[0].id);
+  });
+});
+
+test("overview keeps filtered selection and focus in sync without rebuilding unchanged folder choices", { timeout: 60000 }, async () => {
+  const images = catalog(12);
+  await openFixture(images, async ({ page, url }) => {
+    await gotoCatalog(page, url, images.length);
+    await page.locator("#overviewButton").click();
+    await page.locator("#batchModeButton").click();
+    const folders = page.locator("#overviewFolder");
+    const folder = await folders.locator('[value="folder-1"]').elementHandle();
+    await folders.selectOption("folder-1");
+    const cards = page.locator(".overview-item");
+    await cards.first().click();
+    await cards.nth(2).click({ modifiers: ["Shift"] });
+    assert.deepEqual(await page.locator('.overview-item[aria-pressed="true"]').evaluateAll((nodes) =>
+      nodes.map((node) => [node.dataset.id, node.parentElement.getAttribute("aria-selected")])),
+      [1, 4, 7].map((index) => [images[index].id, "true"]));
+    assert.equal(await cards.nth(2).evaluate((node) => node.tabIndex === 0 && document.activeElement === node), true);
+    await page.locator("#overviewQuery").fill("004");
+    await page.waitForFunction(() => document.querySelectorAll(".overview-item").length === 1);
+    assert.equal(await cards.first().getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("#selectionCount").textContent(), "1件を選択中");
+    await cards.first().press("Space");
+    assert.equal(await page.locator("#selectionActionsButton").isDisabled(), true);
+    assert.equal(await folder.evaluate((option) => option.isConnected && option.selected), true);
+    await folder.dispose();
+  });
+});
+
 test("overview skips passing thumbnails while loading visible cards during and after scrolling", { timeout: 60000 }, async () => {
   const images = catalog(400);
   await openFixture(images, async ({ page, url }) => {

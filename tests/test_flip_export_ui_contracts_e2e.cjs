@@ -173,7 +173,11 @@ test("flip actions are reversible, isolated per image, and store bounded non-pix
 test("flipped editor coordinates keep manual masks, boundaries, compare panes, zoom, and pan aligned", { timeout: 60000 }, async () => {
   await withPage(async (page) => {
     await selectSample(page);
-    await page.evaluate(() => { const image = document.createElement("canvas"); image.width = 100; image.height = 80; state.currentImage = image; Object.assign(currentRecord(), { width: 100, height: 80 }); canvasSizeForImage(image); resetHistoryToCurrentManualMask(); });
+    await page.evaluate(() => {
+      const image = document.createElement("canvas"); image.width = 100; image.height = 80;
+      state.currentImage = image; Object.assign(currentRecord(), { width: 100, height: 80 });
+      canvasSizeForImage(image); resetHistoryToCurrentManualMask(); prepareOriginalImage();
+    });
     await page.locator("#flipHorizontalButton").click(); await page.waitForFunction(() => currentRecord()?.flipH === true && !state.transformPending);
     const result = await page.evaluate(async () => {
       const displayedPointer = { x: state.currentImage.width * .8, y: state.currentImage.height * .25 };

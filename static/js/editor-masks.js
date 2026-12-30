@@ -482,6 +482,7 @@ function syncCandidateDisplayButtons(presence) {
 }
 
 function clearCandidateBlink({ clearRoles = true } = {}) {
+  state.blinkOverlay?.release();
   state.blinkCandidateIds.clear(); state.blinkModes.clear(); if (clearRoles) state.blinkRoleModes.clear(); state.blinkPhase = false;
   if (state.blinkTimer) { clearInterval(state.blinkTimer); state.blinkTimer = null; }
   $("#candidatePane")?.classList.remove("blink-active", "blink-phase");
@@ -501,6 +502,8 @@ function syncCandidateBlinkTimer() {
 
 function setCandidateDisplayMode(ids, mode) {
   ids.forEach((id) => {
+    if (candidateDisplayMode(id) === mode) return;
+    if (state.blinkOverlay) state.blinkOverlay.key = null;
     if (mode === "off") { state.blinkCandidateIds.delete(id); state.blinkModes.delete(id); }
     else { state.blinkCandidateIds.add(id); state.blinkModes.set(id, mode); }
   });
@@ -982,7 +985,41 @@ function strokePath(context, points, size, operation = "source-over", startIndex
   context.stroke(); context.restore();
 }
 
-function paintStrokeOnContexts(addContext, exclusionContext, exclusionEraseContext, from, to, tool, size) {
+let brushTile;
+function paintOpaqueBrush(addContext, exclusionContext, points, size, startIndex, roi) {
+  if (!roi) return;
+  if (!brushTile) {
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = 256;
+    brushTile = tile.getContext("2d", { willReadFrequently: true });
+  }
+  // Threshold only the new ink. Existing mask edges outside the stroke stay untouched.
+  const tile = brushTile.canvas;
+  // Keep rasterization aligned across pointer batches and history replay.
+  for (let top = roi.top - roi.top % tile.height; top < roi.bottom; top += tile.height) {
+    for (let left = roi.left - roi.left % tile.width; left < roi.right; left += tile.width) {
+      const x = Math.max(left, roi.left), y = Math.max(top, roi.top);
+      const width = Math.min(left + tile.width, roi.right) - x, height = Math.min(top + tile.height, roi.bottom) - y;
+      brushTile.setTransform(1, 0, 0, 1, -left, -top);
+      brushTile.clearRect(x, y, width, height);
+      if (startIndex === points.length - 1) strokeLine(brushTile, points[startIndex], points[startIndex], size);
+      for (let i = startIndex + 1; i < points.length; i++) strokeLine(brushTile, points[i - 1], points[i], size);
+      const image = brushTile.getImageData(x - left, y - top, width, height);
+      const pixels = image.data;
+      for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) pixels[i] = 255;
+      brushTile.putImageData(image, x - left, y - top);
+      addContext.drawImage(tile, x - left, y - top, width, height, x, y, width, height);
+      if (!state.manualExclusionForced) {
+        exclusionContext.save();
+        exclusionContext.globalCompositeOperation = "destination-out";
+        exclusionContext.drawImage(tile, x - left, y - top, width, height, x, y, width, height);
+        exclusionContext.restore();
+      }
+    }
+  }
+}
+
+function paintStrokeOnContexts(addContext, exclusionContext, exclusionEraseContext, from, to, tool, size, roi) {
   // Preserve erasures when replaying older manual history.
   if (tool === "mosaic_eraser") { strokeLine(addContext, from, to, size, "destination-out"); return; }
   if (tool === "exclude_eraser") { strokeLine(exclusionEraseContext, from, to, size); return; }
@@ -991,23 +1028,25 @@ function paintStrokeOnContexts(addContext, exclusionContext, exclusionEraseConte
     strokeLine(exclusionEraseContext, from, to, size, "destination-out");
     return;
   }
-  strokeLine(addContext, from, to, size);
-  if (!state.manualExclusionForced) strokeLine(exclusionContext, from, to, size, "destination-out");
+  const points = [from, to];
+  // Local history replays after the masks resize but before the source canvas changes.
+  paintOpaqueBrush(addContext, exclusionContext, points, size, 0, roi || strokeDirtyRoi(points, size, addContext.canvas));
 }
 
-function strokeDirtyRoi(points, size) {
+function strokeDirtyRoi(points, size, bounds = originalCanvas) {
   if (!points?.length || !state.currentImage) return null;
+  const { width, height } = bounds;
   const radius = size / 2 + 1;
   let left = points[0].x; let right = points[0].x; let top = points[0].y; let bottom = points[0].y;
   for (const point of points) { left = Math.min(left, point.x); right = Math.max(right, point.x); top = Math.min(top, point.y); bottom = Math.max(bottom, point.y); }
   if (right + size / 2 <= 0 || bottom + size / 2 <= 0
-    || left - size / 2 >= originalCanvas.width || top - size / 2 >= originalCanvas.height) return null;
+    || left - size / 2 >= width || top - size / 2 >= height) return null;
   const block = Math.max(1, Number(calculatedBlockSize()));
   return {
     left: Math.max(0, Math.floor((left - radius) / block) * block),
     top: Math.max(0, Math.floor((top - radius) / block) * block),
-    right: Math.min(originalCanvas.width, Math.ceil((right + radius) / block) * block),
-    bottom: Math.min(originalCanvas.height, Math.ceil((bottom + radius) / block) * block),
+    right: Math.min(width, Math.ceil((right + radius) / block) * block),
+    bottom: Math.min(height, Math.ceil((bottom + radius) / block) * block),
   };
 }
 
@@ -1043,7 +1082,7 @@ function paintStroke(from, to, tool, size) {
   const roi = strokeDirtyRoi([from, to], size);
   if (!roi) return;
   captureActiveStrokeRollback(roi, tool);
-  paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, from, to, tool, size);
+  paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, from, to, tool, size, roi);
   markStrokeDirty(tool, roi);
 }
 
@@ -1051,6 +1090,7 @@ function markStrokeDirty(tool, roi) {
   // A cancelled or replaced candidate preview invalidates the whole image.
   // A subsequent local stroke must not clear that pending global invalidation.
   const compositionRoi = state.maskDirty ? null : roi;
+  if (!compositionRoi && state.activeStroke) state.activeStroke.fullMaskRefresh = true;
   if (roi && state.activeStroke) state.activeStroke.dirtyRoi = mergeMosaicPreviewRoi(state.activeStroke.dirtyRoi, roi);
   markMaskDirty();
   if (tool === "brush") markDraftDirtyRoi("add", roi);
@@ -1066,7 +1106,7 @@ function paintStrokePath(points, tool, size, startIndex = 0) {
   captureActiveStrokeRollback(roi, tool);
   if (tool === "exclude_eraser") strokePath(exclusionEraseCtx, points, size, "source-over", startIndex);
   else if (tool === "eraser") { strokePath(exclusionCtx, points, size, "source-over", startIndex); strokePath(exclusionEraseCtx, points, size, "destination-out", startIndex); }
-  else { strokePath(addCtx, points, size, "source-over", startIndex); if (!state.manualExclusionForced) strokePath(exclusionCtx, points, size, "destination-out", startIndex); }
+  else paintOpaqueBrush(addCtx, exclusionCtx, points, size, startIndex, roi);
   markStrokeDirty(tool, roi);
 }
 
@@ -1138,8 +1178,11 @@ function drawStroke(from, to, tool, size = Number($("#brushSize").value)) {
 
 function enableManualLayerForTool(tool) {
   if (["brush", "bucket"].includes(tool) && !state.manualEnabled) state.manualEnabled = true;
-  if (["eraser", "exclude_bucket"].includes(tool) && !state.manualExclusionEnabled) state.manualExclusionEnabled = true;
-  if (tool === "exclude_eraser" && !state.manualExclusionEraseEnabled) state.manualExclusionEraseEnabled = true;
+  else if (["eraser", "exclude_bucket"].includes(tool) && !state.manualExclusionEnabled) state.manualExclusionEnabled = true;
+  else if (tool === "exclude_eraser" && !state.manualExclusionEraseEnabled) state.manualExclusionEraseEnabled = true;
+  else return;
+  // Re-enabling a layer can reveal earlier strokes outside the new stroke's bounds.
+  invalidateMaskComposition();
 }
 
 function beginManualStroke(point) {
@@ -1257,9 +1300,10 @@ function completeManualStroke() {
   }
   else if (stroke.tool === "eraser" || stroke.tool === "exclude_bucket") refreshManualLayerPresence("exclusion", "exclusionErase");
   else if (stroke.tool === "exclude_eraser") refreshManualLayerPresence("exclusionErase");
-  scheduleManualWorkspaceSave();
+  refreshCurrentReviewAndMask(stroke.tool === "brush" && !stroke.fullMaskRefresh ? stroke.dirtyRoi : null);
+  scheduleManualWorkspaceSave(state.maskStatus.get(state.currentId));
   recordHistoryOperation(stroke);
-  updateHistoryButtons(); updateCandidateStatus(); refreshCurrentReviewAndMask(stroke.tool === "brush" ? stroke.dirtyRoi : null); requestMosaicPreview(stroke.dirtyRoi); renderCandidates();
+  updateHistoryButtons(); updateCandidateStatus(); requestMosaicPreview(stroke.dirtyRoi); renderCandidates();
 }
 
 function invalidateProjectHistoryRefresh(imageId) {

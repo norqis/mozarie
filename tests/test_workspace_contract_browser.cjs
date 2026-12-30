@@ -82,9 +82,12 @@ test("returning to an edited image restores its manual pixels and history", { ti
   const fixture = await startFixtureServer(); let opened;
   try {
     opened = await openFixture(fixture); const { page } = opened;
-    await page.locator('.gallery-item[data-id="sample"]').click(); await page.waitForFunction(() => state.currentId === "sample" && state.currentImage);
+    await page.locator('.gallery-item[data-id="sample"]').click();
+    await page.waitForFunction(() => state.currentId === "sample" && state.mosaicSourceId && !state.mosaicWorkerBusy && !state.mosaicPreviewRequested);
     await page.evaluate(async () => { resetCurrentDraft(); state.drafts.delete("sample"); beginManualStroke({ x: 12, y: 12 }); completeManualStroke(); await saveDraft(); });
     await page.waitForFunction(() => state.history.length === 1 && state.historyIndex === 1 && canvasHasPixels(addCtx, addCanvas));
+    await page.waitForFunction(() => !state.mosaicPreviewRequested && !state.mosaicWorkerBusy && !state.mosaicPending);
+    assert.equal(await page.locator("#mosaicPreviewButton").getAttribute("aria-pressed"), "true", "the brush preview remains enabled before opening the overview");
     await page.locator("#overviewButton").click(); await page.waitForFunction(() => state.viewMode === "overview");
     await page.locator("#closeOverviewButton").click(); await page.waitForFunction(() => state.viewMode === "edit" && state.currentId === "sample");
     assert.deepEqual(await page.evaluate(() => ({ history: state.history.length, index: state.historyIndex, pixels: canvasHasPixels(addCtx, addCanvas) })), { history: 1, index: 1, pixels: true }, "closing the image overview returns to the edited image with its draft intact");

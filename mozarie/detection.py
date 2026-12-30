@@ -80,22 +80,24 @@ def _inference_pixels(image: Image.Image) -> tuple[np.ndarray, np.ndarray | None
     return np.asarray(background.convert("RGB")).copy(), alpha
 
 
-def _clip_detection_masks_to_alpha(segments: list[dict[str, Any]], alpha: np.ndarray | None) -> None:
+def _clip_detection_masks_to_alpha(
+    segments: list[dict[str, Any]], alpha: np.ndarray | None, *, exclusions_only: bool = False,
+) -> None:
     """Keep published APPLY and EXCLUDE masks inside visible source pixels."""
     if alpha is None:
         return
-    visible = alpha > 0
+    mask_keys = () if exclusions_only else ("mask", "_detector_mask", "_apply_mask", "_confirmed_hand")
     clipped: dict[int, np.ndarray] = {}
 
     def clip(mask: Any) -> np.ndarray:
         value = np.asarray(mask)
         key = id(value)
         if key not in clipped:
-            clipped[key] = np.where(visible, value, 0)
+            clipped[key] = np.where(alpha, value, 0)
         return clipped[key]
 
     for segment in segments:
-        for key in ("mask", "_detector_mask", "_apply_mask", "_confirmed_hand"):
+        for key in mask_keys:
             if key in segment:
                 segment[key] = clip(segment[key])
         for key in ("image_exclusions", "metadata_exclusions", "exclusions"):
@@ -613,7 +615,8 @@ class DetectionMixin:
     @staticmethod
     def _attach_hand_evidence(segments: list[dict[str, Any]], detected: list[dict[str, Any]], hand_mask: np.ndarray) -> list[dict[str, Any]]:
         for segment in detected:
-            segment["_detector_mask"] = np.asarray(segment["mask"]).copy()
+            # SAM replaces the APPLY array and leaves the original pixels intact.
+            segment["_detector_mask"] = segment["mask"]
             segment["_confirmed_hand"] = hand_mask
         if np.any(hand_mask):
             if detected:
@@ -704,23 +707,28 @@ class DetectionMixin:
 
         final_masks = [np.asarray(segment["mask"]) for segment in targets]
         hand_evidence = np.zeros(shape, dtype=np.uint8)
+        previous_hand = None
         for segment in targets:
             hand = segment.get("_confirmed_hand", segment.get("image_exclusions", {}).get("hand"))
-            if hand is not None:
+            if hand is not None and hand is not previous_hand:
                 np.logical_or(hand_evidence, np.asarray(hand) > 0, out=hand_evidence)
+                previous_hand = hand
 
-        safe_hand = np.zeros(shape, dtype=np.uint8)
-        unsafe_targets = np.zeros(shape, dtype=np.uint8)
-        for segment in targets:
-            detector_mask = np.asarray(segment.get("_detector_mask", segment["mask"])) > 0
-            _refined, decision = refine_mask_with_hand(detector_mask, hand_evidence)
-            if decision in {"over_cap", "too_small"}:
-                unsafe_targets = np.maximum(unsafe_targets, detector_mask)
-            elif decision == "refined":
-                safe_hand = np.maximum(safe_hand, detector_mask & hand_evidence)
-        safe_hand = np.where(unsafe_targets > 0, 0, safe_hand).astype(np.uint8) * 255
+        safe_hand = None
+        if np.any(hand_evidence):
+            safe_hand = np.zeros(shape, dtype=np.uint8)
+            unsafe_targets = np.zeros(shape, dtype=bool)
+            for segment in targets:
+                detector_mask = np.asarray(segment.get("_detector_mask", segment["mask"])) > 0
+                _refined, decision = refine_mask_with_hand(detector_mask, hand_evidence)
+                if decision in {"over_cap", "too_small"}:
+                    unsafe_targets |= detector_mask
+                elif decision == "refined":
+                    safe_hand |= detector_mask & hand_evidence
+            safe_hand[unsafe_targets] = 0
+            safe_hand *= 255
 
-        fluid_union = np.zeros(shape, dtype=np.uint8)
+        fluid_union = metadata_fluid = None
         if fluid_exclusion_enabled:
             for final_mask in final_masks:
                 if np.any(final_mask):
@@ -729,15 +737,15 @@ class DetectionMixin:
                         expand_white_fluid_mask(rgb, fluid_seed, final_mask, fluid_tolerance, alpha=alpha)
                         if expand_fluid else fluid_seed
                     )
-                    fluid_union = np.maximum(fluid_union, fluid_mask)
-        metadata_search = self._metadata_fluid_search(rgb, final_masks, hand_evidence, faces, scene_fluid_tags)
-        metadata_seed = white_fluid_mask(rgb, metadata_search) if fluid_exclusion_enabled and np.any(metadata_search) else np.zeros(shape, dtype=np.uint8)
-        metadata_fluid = (
-            expand_white_fluid_mask(rgb, metadata_seed, metadata_search, fluid_tolerance, alpha=alpha)
-            if expand_fluid and np.any(metadata_seed) else metadata_seed
-        )
+                    fluid_union = fluid_mask if fluid_union is None else np.maximum(fluid_union, fluid_mask)
+            if scene_fluid_tags:
+                metadata_search = self._metadata_fluid_search(rgb, final_masks, hand_evidence, faces, scene_fluid_tags)
+                if np.any(metadata_search):
+                    metadata_fluid = white_fluid_mask(rgb, metadata_search)
+                    if expand_fluid and np.any(metadata_fluid):
+                        metadata_fluid = expand_white_fluid_mask(rgb, metadata_fluid, metadata_search, fluid_tolerance, alpha=alpha)
         if not targets:
-            if np.any(metadata_fluid):
+            if metadata_fluid is not None and np.any(metadata_fluid):
                 segments.append({"class_name": "__fluid_exclusion__", "metadata_exclusions": {"fluid": metadata_fluid}})
             return segments
 
@@ -746,13 +754,14 @@ class DetectionMixin:
         for segment in targets:
             segment["image_exclusions"] = {}
             segment["exclusions"] = {}
-        if np.any(safe_hand):
+        if safe_hand is not None and np.any(safe_hand):
             targets[0]["image_exclusions"]["hand"] = safe_hand
-        if np.any(fluid_union):
+        if metadata_fluid is not None and np.any(metadata_fluid):
+            if fluid_union is not None:
+                metadata_fluid = np.maximum(fluid_union, metadata_fluid)
+            targets[0]["metadata_exclusions"] = {"fluid": metadata_fluid}
+        elif fluid_union is not None and np.any(fluid_union):
             targets[0]["exclusions"]["fluid"] = fluid_union
-        if np.any(metadata_fluid):
-            targets[0]["metadata_exclusions"] = {"fluid": np.maximum(fluid_union, metadata_fluid)}
-            targets[0]["exclusions"].pop("fluid", None)
         return segments
 
     def _high_precision_segments(
@@ -895,7 +904,7 @@ class DetectionMixin:
         _clip_detection_masks_to_alpha(segments, alpha)
         detected, hand_mask, _ = self._hand_refinement_context(models, record, rgb, segments)
         if alpha is not None:
-            hand_mask = np.where(alpha > 0, hand_mask, 0)
+            hand_mask = np.where(alpha, hand_mask, 0)
         needs_high_precision = mode == "high_precision" and bool(detected)
         if needs_high_precision:
             with self.sam_lock:
@@ -912,7 +921,8 @@ class DetectionMixin:
             fluid_exclusion_enabled=fluid_exclusion_enabled,
             fluid_color_fill=fluid_color_fill,
         )
-        _clip_detection_masks_to_alpha(segments, alpha)
+        # Only SAM can replace an already clipped target mask.
+        _clip_detection_masks_to_alpha(segments, alpha, exclusions_only=not needs_high_precision)
         candidates: list[Candidate] = []
         destination = self.cache_dir / record.image_id
         destination.mkdir(parents=True, exist_ok=True)

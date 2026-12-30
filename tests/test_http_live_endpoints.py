@@ -267,6 +267,49 @@ class LiveHttpEndpointTests(unittest.TestCase):
         self.assertEqual(self.state.manual_workspace_snapshot(image_id)["manualRevision"], 2)
         self.assertEqual(self.state.manual_workspace(image_id)["add"], payload["add"])
 
+    def test_incremental_stroke_decodes_only_active_layers_and_changed_history(self) -> None:
+        image_id = self.state.set_root(str(self.source_dir))[0]["id"]
+        endpoint = f"/api/workspace/manual/{image_id}"
+
+        def mask_url(x):
+            with Image.new("RGBA", (12, 8)) as mask, io.BytesIO() as output:
+                mask.putpixel((x, 3), (255, 255, 255, 255))
+                mask.save(output, format="PNG")
+                return "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")
+
+        initial = {"add": mask_url(2), "exclusion": mask_url(4), "exclusionErase": mask_url(6)}
+        status, _, body = self.request("POST", endpoint, initial, authorized=True)
+        self.assertEqual(status, 200, body)
+        update = {"add": mask_url(4), "dirtyLayers": ["add"], "expectedManualRevision": 1,
+                  "dirtyRois": {"add": {"left": 2, "top": 3, "right": 5, "bottom": 4}}}
+        loads = []
+        original_load = PngImagePlugin.PngImageFile.load
+
+        def count_load(image, *args, **kwargs):
+            if image.tile and image.size == (12, 8):
+                loads.append(image.mode)
+            return original_load(image, *args, **kwargs)
+
+        with patch.object(PngImagePlugin.PngImageFile, "load", count_load):
+            status, _, body = self.request("POST", endpoint, update, authorized=True)
+        self.assertEqual(status, 200, body)
+        # Three layers for composition and at most the before/after pair for undo.
+        self.assertLessEqual(len(loads), 5, loads)
+        saved = self.state.manual_workspace(image_id)
+        self.assertFalse(saved["hasEffectiveMask"])
+        self.assertEqual(saved["exclusion"], initial["exclusion"])
+        self.assertEqual(saved["exclusionErase"], initial["exclusionErase"])
+        invalid = {**update, "manualEnabled": False, "expectedManualRevision": 2,
+                   "add": "data:image/png;base64,iVBORw0KGgo="}
+        status, _, body = self.request("POST", endpoint, invalid, authorized=True)
+        self.assertEqual((status, json.loads(body)["error_code"]), (400, "input_invalid"))
+        self.assertEqual(self.state.manual_workspace(image_id), saved)
+        self.state.restore_project_history(image_id, "undo")
+        restored = self.state.manual_workspace(image_id)
+        self.assertTrue(restored["hasEffectiveMask"])
+        with Image.open(io.BytesIO(self.state._decode_workspace_mask(restored["add"]))) as mask:
+            self.assertEqual([mask.getpixel((x, 3))[3] for x in (2, 4)], [255, 0])
+
     def test_copy_delete_rejects_new_edits_before_commit_and_browser_delete_claim(self) -> None:
         image_id = self.state.set_root(str(self.source_dir))[0]["id"]
         output = self.source_dir.parent / "output"; output.mkdir()

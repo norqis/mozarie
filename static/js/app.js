@@ -360,8 +360,8 @@ function showNativeRelinkDialog() {
   nativeRelinkSourceId = state.missingNativeSources[0].id;
   renderNativeRelinkDialog(); showModalFromInvoker($("#nativeRelinkDialog"), $("#projectSourceRelink")); focusElement($("#nativeRelinkPath"));
 }
-function openProjectNameDialog(mode) {
-  projectNameMode = mode; $("#projectNameInput").value = mode === "import" ? importProjectSuggestion.name : mode === "name" ? (state.project?.name || "") : "";
+function openProjectNameDialog(mode, initialName = "") {
+  projectNameMode = mode; $("#projectNameInput").value = mode === "import" ? importProjectSuggestion.name : mode === "name" ? (state.project?.name || "") : initialName;
   renderProjectNameDialogMode();
   $("#projectNameInput").disabled = false;
   $("#projectNameCancel").disabled = false;
@@ -820,8 +820,13 @@ function showSameSourceDialog(projects, { path = "", directoryHandle = null, cur
   sameSourceDirectoryHandle = directoryHandle;
   sameSourceCurrentSource = currentSource;
   sameSourceDirectoryProjectId = directoryProjectId;
-  $("#sameSourceSeparate").hidden = false;
-  $("#sameSourceSeparate").textContent = t(directoryHandle ? "project.sameSourceAddCurrent" : "project.sameSourceSeparate");
+  const separate = $("#sameSourceSeparate");
+  separate.dataset.i18n = directoryHandle ? "project.sameSourceAddCurrent" : "project.sameSourceSeparate";
+  separate.textContent = t(separate.dataset.i18n);
+  const withoutProject = $("#sameSourceWithoutProject");
+  withoutProject.hidden = Boolean(directoryHandle);
+  withoutProject.dataset.i18n = state.project?.id ? "project.sameSourceAddCurrent" : "project.sameSourceWithoutProject";
+  withoutProject.textContent = t(withoutProject.dataset.i18n);
   const list = $("#sameSourceList"); list.replaceChildren();
   for (const project of sameSourceProjects) {
     const item = document.createElement("li");
@@ -940,6 +945,12 @@ function bindEvents() {
     if (projectNameMode === "import" && !currentImportProjectSuggestion()) { $("#projectNameDialog").close(); return; }
     if (!beginProjectOperation()) return; try {
     const name = $("#projectNameInput").value.trim(); const mode = projectNameMode;
+    if (mode === "separate") {
+      if (!name) throw codedError("project_name_invalid");
+      const loaded = await loadFolder({ path: sameSourcePath, newProjectName: name, skipSameSourceWarning: true, allowDuringCatalogTransition: true });
+      if (loaded) $("#projectNameDialog").close();
+      return;
+    }
     const projectlessSave = (mode === "name" || mode === "import") && !state.project?.id;
     if (mode === "new" || projectlessSave) { await flushAllImageMutations(); await flushAllWorkspaceMutations(); }
     const projectId = projectlessSave ? state.workspaceId : "";
@@ -984,27 +995,28 @@ function bindEvents() {
   $("#sameSourceCancel").addEventListener("click", () => { if (!sameSourceBusy) $("#sameSourceDialog").close(); });
   $("#sameSourceDialog").addEventListener("cancel", (event) => { if (sameSourceBusy) event.preventDefault(); });
   $("#sameSourceOpen").addEventListener("click", () => { const project = sameSourceProjects.find((item) => item.id === sameSourceSelectedProjectId) || sameSourceProjects[0]; $("#sameSourceDialog").close(); if (project) void openProject(project); });
+  $("#sameSourceWithoutProject").addEventListener("click", () => {
+    $("#sameSourceDialog").close();
+    void loadFolder({ skipSameSourceWarning: true, path: sameSourcePath });
+  });
   $("#sameSourceSeparate").addEventListener("click", () => { void (async () => {
+    if (!sameSourceDirectoryHandle) {
+      $("#sameSourceDialog").close();
+      openProjectNameDialog("separate", sameSourcePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop());
+      return;
+    }
     if (!beginProjectOperation()) return;
     sameSourceBusy = true;
     $("#sameSourceDialog").querySelectorAll("button").forEach((button) => { button.disabled = true; });
     try {
       const handle = sameSourceDirectoryHandle;
       const current = sameSourceCurrentSource;
-      if (handle) {
-        const projectId = sameSourceDirectoryProjectId;
-        $("#sameSourceDialog").close();
-        await flushAllImageMutations();
-        await flushAllWorkspaceMutations();
-        await importProjectDirectoryHandle(handle, projectId, current?.sourceId, "add", current?.rememberedSourceId);
-        await showSourceMismatches();
-        return;
-      }
+      const projectId = sameSourceDirectoryProjectId;
+      $("#sameSourceDialog").close();
       await flushAllImageMutations();
       await flushAllWorkspaceMutations();
-      const data = await catalogApi("/api/projects", {}, { method: "POST" });
-      state.project = data.project; state.projectReadOnly = false; $("#sameSourceDialog").close(); renderProjectCurrent();
-      await loadFolder({ skipSameSourceWarning: true, path: sameSourcePath, allowDuringCatalogTransition: true });
+      await importProjectDirectoryHandle(handle, projectId, current?.sourceId, "add", current?.rememberedSourceId);
+      await showSourceMismatches();
     } catch (error) { showUserError(error); }
     finally {
       sameSourceBusy = false;
@@ -1244,7 +1256,7 @@ function bindEvents() {
   $("#hideAndNextButton").addEventListener("click", () => { void hideAndMoveNext(); });
   document.querySelectorAll("[data-selection-action]").forEach((button) => button.addEventListener("click", () => { void runSelectionAction(button.dataset.selectionAction); }));
   $("#selectionClearButton").addEventListener("click", () => { closeBatchMoreMenus(); state.batchMode = false; clearBatchSelection(); renderOverview(); updateSelectionActionBar(); });
-  $("#batchModeButton").addEventListener("click", () => { state.batchMode = true; clearBatchSelection(); renderOverview(); updateSelectionActionBar(); });
+  $("#batchModeButton").addEventListener("click", () => { state.batchMode = true; clearBatchSelection(); renderOverview(); });
   document.querySelectorAll("[data-candidate-batch]").forEach((button) => button.addEventListener("click", () => { void batchCandidateOperation(button.dataset.candidateBatch); }));
   document.querySelectorAll("[data-candidate-display-toggle]").forEach((button) => button.addEventListener("click", () => toggleCandidateDisplay(button.dataset.candidateDisplayToggle)));
   document.querySelectorAll("[data-candidate-effective-toggle]").forEach((button) => button.addEventListener("click", () => toggleCandidateEffective(button.dataset.candidateEffectiveToggle)));
@@ -1254,19 +1266,19 @@ function bindEvents() {
     await loadTranslations(event.target.value);
     renderShortcutBindings(bindings, actions);
   });
+  const refreshOverviewFilter = () => renderOverview(false, { syncFolders: false });
   document.querySelectorAll("[data-overview-filter]").forEach((input) => input.addEventListener("change", () => {
     if (isBusy() || state.importing) return;
     state.overviewFilter = new Set([...document.querySelectorAll("[data-overview-filter]:checked")].map((item) => item.dataset.overviewFilter));
-    reconcileOverviewSelection();
-    renderOverview();
+    refreshOverviewFilter();
   }));
   let overviewQueryTimer = null;
   $("#overviewQuery").addEventListener("input", (event) => {
     state.overviewQuery = event.target.value;
     clearTimeout(overviewQueryTimer);
-    overviewQueryTimer = setTimeout(() => { reconcileOverviewSelection(); renderOverview(); }, 120);
+    overviewQueryTimer = setTimeout(refreshOverviewFilter, 120);
   });
-  $("#overviewFolder").addEventListener("change", (event) => { state.overviewFolder = event.target.value; reconcileOverviewSelection(); renderOverview(); });
+  $("#overviewFolder").addEventListener("change", (event) => { state.overviewFolder = event.target.value; refreshOverviewFilter(); });
   $("#brushTool").addEventListener("click", () => setTool("brush")); $("#eraserTool").addEventListener("click", () => setTool("eraser"));
   $("#excludeEraserTool").addEventListener("click", () => setTool("exclude_eraser"));
   $("#boundaryTool").addEventListener("click", () => {

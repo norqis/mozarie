@@ -7,7 +7,7 @@ updateToastClose
 overviewSmallerButton overviewLargerButton
 mosaicAreaBucketTool mosaicEncloseTool excludeAreaBucketTool excludeEncloseTool areaReplaceExisting
 projectDetailBack projectDetailResume projectDetailDelete projectDetailMosaic projectDetailExclude
-projectButton projectClose projectNew projectName projectOpenList projectSourceAdd projectSourceRelink projectResume projectComplete projectCloseWorkspace projectListClose projectNameInput projectNameCancel projectNameConfirm sourceMismatchClear sourceMismatchCancel sourceMismatchConfirm sameSourceOpen sameSourceSeparate sameSourceCancel projectDeleteImages projectDeleteCancel projectDeleteConfirm nativeRelinkPath nativeRelinkCancel nativeRelinkConfirm pickFolder detectAllButton saveAllButton folderPath loadFolderButton pickImages pickFolderFiles settingsButton updateToast batchMoreButton clearAllMasksButton clearCatalogButton galleryFilterButton overviewButton collapseGalleryButton
+projectButton projectClose projectNew projectName projectOpenList projectSourceAdd projectSourceRelink projectResume projectComplete projectCloseWorkspace projectListClose projectNameInput projectNameCancel projectNameConfirm sourceMismatchClear sourceMismatchCancel sourceMismatchConfirm sameSourceOpen sameSourceSeparate sameSourceWithoutProject sameSourceCancel projectDeleteImages projectDeleteCancel projectDeleteConfirm nativeRelinkPath nativeRelinkCancel nativeRelinkConfirm pickFolder detectAllButton saveAllButton folderPath loadFolderButton pickImages pickFolderFiles settingsButton updateToast batchMoreButton clearAllMasksButton clearCatalogButton galleryFilterButton overviewButton collapseGalleryButton
 brushTool bucketTool eraserTool excludeBucketTool excludeEraserTool boundaryTool rectangleTool polygonTool boundaryBrushTool singleViewButton compareViewButton fitButton flipHorizontalButton flipVerticalButton undoButton redoButton mosaicPreviewButton brushSize mosaicHelpButton divisor bucketTolerance bucketToleranceDecrease bucketToleranceIncrease bucketToleranceClose
 previousImageButton nextImageButton removeAndNextButton removeFromListButton hideAndNextButton reviewAndNextButton boundaryDetectButton boundaryCancelButton collapseInspectorButton detectCurrentButton saveButton downloadCurrentMosaicMask downloadCurrentExcludeMask clearCurrentMasksButton removeCurrentImageButton detectionSettingsButton
 candidatePaddingDecrease candidatePaddingInput candidatePaddingIncrease candidatePaddingReset candidatePaddingConfirm
@@ -50,6 +50,7 @@ const PROJECT_CREATION_TEST = "node:tests/test_project_ui_runtime.cjs::project c
 const PROJECT_DETAILS_TEST = "node:tests/workspace/test_project_manager_details_e2e.cjs::project manager details keep the catalogue unchanged and expose resume downloads deletion and exact path copying";
 const PROJECT_LIFECYCLE_TEST = "node:tests/test_project_ui_runtime.cjs::project close, complete, resume, and delete produce exact workspace outcomes";
 const PROJECT_CANCEL_TEST = "node:tests/test_project_ui_runtime.cjs::project completion and deletion cancellation preserve the exact project and image list";
+const SEPARATE_PROJECT_TEST = "node:tests/projects/test_first_import_project_prompt_e2e.cjs::same-folder separate creation keeps work on cancel and duplicate then lists the named project";
 const SAME_SOURCE_TEST = "node:tests/test_project_ui_runtime.cjs::same-source warning offers open separate and cancel without changing work until chosen";
 const WORKSPACE_SPLITTER_TEST = "node:tests/test_workspace_splitters_e2e.cjs::workspace pane splitters preserve content and use gesture deltas";
 const OVERVIEW_SIZE_TEST = "node:tests/gallery/test_overview_size_e2e.cjs::overview size buttons preserve virtual scrolling selection reorder and keyboard operation";
@@ -102,14 +103,16 @@ const exemptions = {
   projectDetailDelete: { reason: "covered by project details deletion confirmation and cancellation", testIds: [PROJECT_DETAILS_TEST] },
   projectDetailMosaic: { reason: "covered by the project details mosaic ZIP download", testIds: [PROJECT_DETAILS_TEST] },
   projectDetailExclude: { reason: "covered by the project details exclusion ZIP download", testIds: [PROJECT_DETAILS_TEST] },
-  projectNameInput: { reason: "covered by the project creation and rename suite", testIds: [PROJECT_CREATION_TEST, FIRST_IMPORT_PROJECT_TEST] },
-  projectNameCancel: { reason: "covered by the project creation and rename suite", testIds: [PROJECT_CREATION_TEST, FIRST_IMPORT_PROJECT_TEST] },
-  projectNameConfirm: { reason: "covered by the project creation and rename suite", testIds: [PROJECT_CREATION_TEST, FIRST_IMPORT_PROJECT_TEST] },
+  projectNameInput: { reason: "covered by the project creation and rename suite", testIds: [PROJECT_CREATION_TEST, FIRST_IMPORT_PROJECT_TEST, SEPARATE_PROJECT_TEST] },
+  projectNameCancel: { reason: "covered by the project creation and rename suite", testIds: [PROJECT_CREATION_TEST, FIRST_IMPORT_PROJECT_TEST, SEPARATE_PROJECT_TEST] },
+  projectNameConfirm: { reason: "covered by the project creation and rename suite", testIds: [PROJECT_CREATION_TEST, FIRST_IMPORT_PROJECT_TEST, SEPARATE_PROJECT_TEST] },
   sourceMismatchClear: { reason: "covered by the project transition suite", testIds: [PROJECT_RUNTIME_TEST] },
   sourceMismatchCancel: { reason: "covered by the project transition suite", testIds: [PROJECT_RUNTIME_TEST] },
   sourceMismatchConfirm: { reason: "covered by the project transition suite", testIds: [PROJECT_RUNTIME_TEST] },
   sameSourceOpen: { reason: "covered by the same-source choice suite", testIds: [SAME_SOURCE_TEST] },
-  sameSourceSeparate: { reason: "covered by the same-source choice suite", testIds: [SAME_SOURCE_TEST] },
+  sameSourceSeparate: { reason: "covered by the same-source choice and named creation suites", testIds: [SAME_SOURCE_TEST, SEPARATE_PROJECT_TEST] },
+  sameSourceWithoutProject: { reason: "path imports preserve the active workspace and do not repeat the project prompt",
+    testIds: ["node:tests/projects/test_first_import_project_prompt_e2e.cjs::same-folder path opens without another prompt and keeps the current workspace"] },
   sameSourceCancel: { reason: "covered by the same-source choice suite", testIds: [SAME_SOURCE_TEST] },
   projectDeleteImages: { reason: "covered by deletion opt-in, cancellation and browser originals", testIds: ["node:tests/workspace/test_project_manager_details_e2e.cjs::project deletion removes only opted-in original files after approval and retains handles for retry"] },
   projectDeleteCancel: { reason: "covered by the project cancellation suite", testIds: [PROJECT_CANCEL_TEST] },

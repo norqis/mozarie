@@ -725,7 +725,7 @@ class StateCatalogExtraCoverageTests(unittest.TestCase):
 
     def test_provisional_detach_and_catalog_identifier_failure(self) -> None:
         record = SimpleNamespace(relative_path="one.png", size_bytes=1, mtime_ns=1, width=4, height=4)
-        provisional, _source, _images = self.state.workspace_store.create_projectless_native_workspace(self.root, [record])
+        provisional, _source, _images = self.state.workspace_store.create_native_workspace(self.root, [record])
         self.state.workspace_store.activate_projectless_catalog(provisional)
         self.state.workspace_store.delete_project(provisional)
         self.assertIsNone(self.state.workspace_store.active_projectless_catalog())

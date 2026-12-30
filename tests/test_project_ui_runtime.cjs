@@ -351,7 +351,7 @@ nodeTest("project dialogs, A-B-A switching, failed-open recovery, and duplicate 
   };
   await fire("#sameSourceOpen");
   assert.equal(sameSourceOpenedProjectId, "separate", "a same-source list choice directs Open to its selected project");
-  await fire("#sameSourceSeparate"); await fire("#sameSourceCancel");
+  await fire("#sameSourceCancel");
 
   await t.test("project mask exports preserve project state across empty read-only failure and retry cases", async () => {
     const empty = { id: "empty", name: "Empty", status: "working", imageCount: 0, sourceRoot: "C:/empty", updatedAt: 3_000_000 };
@@ -595,7 +595,6 @@ nodeTest("same-source warning offers open separate and cancel without changing w
   const projectCount = projects.length;
   context.api = async (url, options = {}) => {
     if (url === "/api/project/open") return { project: projects[2], images: [{ id: "gamma-image" }], needsSource: false, sources: [] };
-    if (url === "/api/projects" && options.method === "POST") return { project: { id: "new-separate", name: null, status: "working", imageCount: 0 } };
     return {};
   };
   state.projectOperationPending = false; state.catalogTransition = null; test.showSameSourceDialog([projects[2]], { path: "C:/alpha" });
@@ -606,8 +605,11 @@ nodeTest("same-source warning offers open separate and cancel without changing w
   state.project = projects[0]; state.images = currentImages; state.currentId = "current"; state.projectOperationPending = false; state.catalogTransition = null;
   test.showSameSourceDialog([projects[2]], { path: "C:/alpha" });
   await element("#sameSourceSeparate").listeners.get("click")();
-  for (let attempt = 0; attempt < 5 && state.project?.id !== "new-separate"; attempt += 1) await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(state.project.id, "new-separate", "Separate creates and selects a different project");
+  assert.equal(element("#projectNameDialog").open, true);
+  assert.equal(element("#projectNameInput").value, "alpha");
+  await element("#projectNameCancel").listeners.get("click")();
+  assert.equal(state.project, projects[0]);
+  assert.equal(state.images, currentImages);
   assert.equal(projects[0].id, "working"); assert.equal(projects[0].name, "Alpha", "Separate does not alter the existing project record");
 });
 

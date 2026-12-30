@@ -30,13 +30,25 @@ const {chromium} = require('playwright');
       const screen=await page.evaluate(({x,y})=>{const r=canvas.getBoundingClientRect();return {x:r.left+state.view.x+x*state.view.scale,y:r.top+state.view.y+y*state.view.scale};},{x,y});
       await page.mouse.click(screen.x,screen.y);
     }
+    await page.evaluate(()=>{
+      const reads=window.maskReads=[];
+      const read=combinedCtx.getImageData;
+      combinedCtx.getImageData=function(x,y,width,height){
+        reads.push([width,height]);
+        return read.apply(this,arguments);
+      };
+    });
     await paint(operations[0]); await first;
+    const reads=await page.evaluate(()=>window.maskReads);
+    assert.equal(reads.length,1,'the initial brush commit and gallery share a single mask check');
+    assert.ok(reads[0].every(size=>size<=100),'the first brush reads only its dirty area');
     for(const operation of operations.slice(1)) await paint(operation);
     assert.equal(commits.length,1,'later strokes draw while the first durable acknowledgement is held');
     release(); await page.evaluate(()=>flushWorkspaceDraft(state.currentId));
     assert.equal(commits.length,operations.length,'each completed stroke remains independently durable');
     commits.forEach((commit,index)=>{
       const [,x,y,layers]=operations[index];
+      assert.equal(commit.hasEffectiveMask,true,'every stroke preserves the first painted spot');
       assert.deepEqual([...commit.dirtyLayers].sort(),[...layers].sort(),'only this stroke layers are uploaded');
       assert.deepEqual(Object.keys(commit.dirtyRois).sort(),[...layers].sort());
       for(const roi of Object.values(commit.dirtyRois)){

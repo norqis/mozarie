@@ -15,6 +15,25 @@ from mozarie.image_io import parse_png_chunks, render_output, render_with_mask
 
 
 class MosaicTransparencyTests(unittest.TestCase):
+    def test_sparse_block_rows_preserve_unselected_pixels_and_alpha(self):
+        mask = np.zeros((7, 8), dtype=np.uint8)
+        mask[6, 6:] = 255
+        for mode in ("RGB", "RGBA", "L", "LA"):
+            with self.subTest(mode=mode), Image.new("RGBA", (8, 7), "white") as source:
+                source.putpixel((6, 6), (0, 0, 0, 85))
+                source.putpixel((7, 6), (120, 120, 120, 255))
+                path = self.root / f"{mode}.png"
+                with source.convert(mode) as original:
+                    original.save(path)
+                stat = path.stat()
+                record = ImageRecord("image", path, path.name, 8, 7, stat.st_mtime_ns, stat.st_size)
+                payload = render_output(record, mask, 3, "png", False)[0]
+                average = 90 if mode.endswith("A") else 60
+                source.putpixel((6, 6), (average, average, average, 85))
+                source.putpixel((7, 6), (average, average, average, 255))
+                with Image.open(io.BytesIO(payload)) as saved, source.convert(mode) as expected:
+                    np.testing.assert_array_equal(np.asarray(saved), np.asarray(expected))
+
     def test_colorkey_detection_blacks_out_and_clips_invisible_pixels(self):
         for mode in ("RGB", "L"):
             with self.subTest(mode=mode):
@@ -29,6 +48,12 @@ class MosaicTransparencyTests(unittest.TestCase):
                 _clip_detection_masks_to_alpha(segments, alpha)
                 for result in (segments[0]["mask"], segments[0]["_detector_mask"], segments[0]["exclusions"]["hand"]):
                     np.testing.assert_array_equal(result, [[0, 255, 255, 255]])
+                clipped_target = segments[0]["mask"]
+                segments[0]["metadata_exclusions"] = {"fluid": mask}
+                _clip_detection_masks_to_alpha(segments, alpha, exclusions_only=True)
+                self.assertIs(segments[0]["mask"], clipped_target)
+                np.testing.assert_array_equal(segments[0]["metadata_exclusions"]["fluid"], [[0, 255, 255, 255]])
+                np.testing.assert_array_equal(mask, [[255, 255, 255, 255]])
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()

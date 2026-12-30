@@ -18,6 +18,7 @@
       "observation": "モザイク筆で左ドラッグ → 通過した円形ブラシ範囲に描画中からモザイクを追加する",
       "status": "automated",
       "testIds": [
+        "node:tests/test_editor_basic_tools_e2e.cjs::basic editor tools keep their pixel-layer contracts > ED-001 repeated strokes keep preview colors stable at brush edges and over existing mosaic",
         "node:tests/test_editor_basic_tools_e2e.cjs::basic editor tools keep their pixel-layer contracts > ED-001 drag adds mosaic only along the circular brush sweep",
         "node:tests/test_editor_brush_padding_e2e.cjs::brush boundaries survive candidate padding preview transitions > brush cancels padding without retaining the expanded contour outside its circle"
       ]
@@ -1195,7 +1196,7 @@
       "sourceIds": [
         "ED-085"
       ],
-      "observation": "操作後にUndoボタン → 現在画像の直前1操作を戻す",
+      "observation": "操作後にUndoボタン → 現在画像の直前1操作を戻す。手描きのプレビュー更新が完了してもモザイク表示はONのままで、Ctrl+Zで直前の編集を戻せる",
       "status": "automated",
       "testIds": [
         "node:tests/test_editor_masks_behavior.cjs::editor masks, fill, candidates, and history",
@@ -1549,9 +1550,10 @@
       "sourceIds": [
         "ED-106"
       ],
-      "observation": "4K画像で各ブラシを高速にドラッグし、多数候補がある状態で描画する → ポインター位置に追従し、候補数に比例して全画面を複製しない",
+      "observation": "4K画像で各ブラシを高速にドラッグし、多数候補がある状態で描画する → ポインター位置に追従し、候補数に比例して全画面を複製しない。8候補の適用範囲が点滅しても初回描画後の短いブラシ移動では1フレームの再描画面積が表示領域全体を下回る",
       "status": "automated",
       "testIds": [
+        "node:tests/test_mosaic_4k_e2e.cjs::4K drag renders a preview before pointerup with one bounded worker",
         "node:tests/test_editor_direct_observations_e2e.cjs::direct editor boundary and gesture observations > ED-106.1 every 4K brush keeps preview copies bounded with many candidates",
         "node:tests/test_mosaic_4k_e2e.cjs::4K durable brush keeps candidate masks, reads its dirty area, and cancels with bounded rollback tiles"
       ]
@@ -1727,9 +1729,10 @@
       "sourceIds": [
         "ED-114"
       ],
-      "observation": "無名作業で手描き、塗りつぶし、候補ON/OFF・強制・枠・削除、役割別一括操作、境界候補、反転を各1回実行し、ボタンとCtrl+Z/Ctrl+Shift+Zで戻す → 別画像へ混ざらず、再読み込み後も履歴基底と候補状態を復元する",
+      "observation": "無名作業で手描き、塗りつぶし、候補ON/OFF・強制・枠・削除、役割別一括操作、境界候補、反転を各1回実行し、ボタンとCtrl+Z/Ctrl+Shift+Zで戻す → 別画像へ混ざらず、再読み込み後も履歴基底と候補状態を復元する。手描きの差分保存ではPNGの重複復号を抑え、未変更層を維持し、不正なPNGは保存済みの状態を変えず拒否する",
       "status": "automated",
       "testIds": [
+        "python:tests.test_http_live_endpoints.LiveHttpEndpointTests.test_incremental_stroke_decodes_only_active_layers_and_changed_history",
         "python:tests.test_workspace.WorkspaceTests.test_anonymous_editor_state_reopens_without_mixing_other_image",
         "node:tests/editor/test_draft_transition_e2e.cjs::image transition waits for an already encoding draft and restores pixels and history",
         "node:tests/editor/test_draft_transition_e2e.cjs::returning to the current image supersedes a pending image selection",
@@ -1740,6 +1743,7 @@
         "node:tests/editor/test_draft_residency_e2e.cjs::project creation retries failed metadata saves before discarding the previous editor",
         "node:tests/test_workspace_runtime.cjs::workspace runtime contracts",
         "node:tests/editor/test_draft_residency_e2e.cjs::legacy non-durable drafts keep local history when leaving after a save",
+        "node:tests/editor/test_draft_residency_e2e.cjs::local brush history restores the full stroke after visiting a smaller image",
         "python:tests.test_editor_gesture_live_browser.LiveEditorGestureBrowserTests.test_anonymous_compact_draft_keeps_layers_through_edit_undo_redo_and_reload",
         "python:tests.test_http_live_endpoints.LiveHttpEndpointTests.test_manual_png_processing_does_not_block_catalog_reads",
         "node:tests/editor/test_draft_residency_e2e.cjs::failed empty draft deletion keeps the cleared canvas until retry succeeds"
@@ -2120,9 +2124,10 @@
       "sourceIds": [
         "ED-084"
       ],
-      "observation": "モザイク・除外の一括検出範囲または適用範囲をONにして画像を切り替える → 切替先の候補と手描き範囲が同じ方式で点滅する。空画像ではタイマーを止め設定を保持し、読込失敗は元の表示を維持する。OFF・個別表示・一覧クリアも区別する。個別候補の表示OFF・処理OFF・削除・役割の一括削除でも一括の表示設定を消さず、次画像と戻った画像へ引き継ぐ",
+      "observation": "モザイク・除外の一括検出範囲または適用範囲をONにして画像を切り替える → 切替先の候補と手描き範囲が同じ方式で点滅する。空画像ではタイマーを止め設定を保持し、読込失敗は元の表示を維持する。OFF・個別表示・一覧クリアも区別する。個別候補の表示OFF・処理OFF・削除・役割の一括削除でも一括の表示設定を消さず、次画像と戻った画像へ引き継ぐ。重なりの色と除外後の適用範囲が比較表示・反転・拡大・手描き中も正しい位置に表示される。検出範囲と適用範囲の混在時も含め、自動候補同士や手描きと自動候補が重なっても同色は濃くならず、異色はモザイク、除外の順に一度ずつ重ねる。縮小して小数位置に移動した表示でも、同じ形の候補に手描き範囲を重ねたときに輪郭の濃さが変わらない。",
       "status": "automated",
       "testIds": [
+        "node:tests/editor/test_range_display_navigation_e2e.cjs::range blink pixels preserve overlap, effective masks, transforms and manual edits across images",
         "node:tests/editor/test_range_display_navigation_e2e.cjs::bulk range display follows image navigation without carrying image-specific selections",
         "node:tests/editor/test_range_display_navigation_e2e.cjs::bulk range modes survive individual off disable deletion and role deletion across navigation"
       ]
@@ -2132,10 +2137,11 @@
       "sourceIds": [
         "ED-106"
       ],
-      "observation": "手描きを連続確定しても、成功済みの変更範囲・レイヤーを次の保存へ累積させない。各ストロークの履歴と失敗時の再試行を保持し、複数回確定後の4Kドラッグも描画遅延の基準内に収める。",
+      "observation": "手描きを連続確定しても、成功済みの変更範囲・レイヤーを次の保存へ累積させない。永続履歴とローカル履歴のどちらでも、手描きモザイク・除外・除外消しゴムを新しい描画で再び有効にすると、描画範囲外の以前の筆跡も合成に反映する。各ストロークの履歴と失敗時の再試行を保持し、複数回確定後の4Kドラッグも描画遅延の基準内に収める。",
       "status": "automated",
       "testIds": [
         "python:tests.test_project_history_live_browser.LiveProjectHistoryBrowserTests.test_rapid_manual_strokes_keep_save_regions_local_and_history_exact",
+        "node:tests/editor/test_draft_residency_e2e.cjs::reactivating manual layers restores earlier pixels outside the new stroke in both history modes",
         "node:tests/test_mosaic_drag_performance_e2e.cjs::4K durable mosaic drag displays cropped worker previews within a gross latency budget"
       ]
     },
@@ -2182,12 +2188,13 @@
       "sourceIds": [
         "ED-114"
       ],
-      "observation": "範囲内の既存処理を置き換えるON/OFFで候補と手描きの実データを部分置換・保持し、1回のUndo/Redo、再開、保存出力で再現する。失敗時は画素・履歴を保ちボタンを復帰する。",
+      "observation": "「範囲内の既存処理を上書き」のON/OFFで候補と手描きの実データを部分置換・保持し、1回のUndo/Redo、再開、保存出力で再現する。失敗時は画素・履歴を保ちボタンを復帰する。",
       "status": "automated",
       "testIds": [
         "python:tests.test_area_fill_live_browser.LiveAreaFillBrowserTests.test_replace_cuts_candidate_and_all_manual_masks_inside_only_and_undo_is_exact",
         "python:tests.test_area_fill_live_browser.LiveAreaFillBrowserTests.test_fill_failure_retry_busy_restore_pending_brush_reopen_and_saved_output",
         "python:tests.editor.test_area_fill_workspace.AreaFillWorkspaceTests.test_repeated_replacement_reclaims_old_cache_and_history_restores_from_database",
+        "node:tests/editor/test_area_fill_e2e.cjs::area tools expose distinct controls persist replacement and preserve color fills",
         "node:tests/editor/test_area_fill_e2e.cjs::area worker failures restore editor controls and show a translated error"
       ]
     },

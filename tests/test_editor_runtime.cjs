@@ -16,6 +16,7 @@ function drawingContext() {
     save() { this.calls.push("save"); }, restore() { this.calls.push("restore"); }, beginPath() {},
     moveTo() {}, lineTo() {}, stroke() { this.calls.push("stroke"); }, clearRect() { this.calls.push("clear"); },
     drawImage() { this.calls.push("image"); }, fillRect() {}, getImageData() { return { data: new Uint8ClampedArray(4) }; },
+    setTransform() {}, putImageData() {},
   };
 }
 
@@ -54,7 +55,9 @@ const context = {
   canvas: { style: {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) }, stage: { clientWidth: 100, clientHeight: 80 }, addCtx, exclusionCtx, exclusionEraseCtx,
   addCanvas: addCtx.canvas, exclusionCanvas: exclusionCtx.canvas, exclusionEraseCanvas: exclusionEraseCtx.canvas,
   historyAddCanvas: drawingContext().canvas, historyExclusionCanvas: drawingContext().canvas, historyExclusionEraseCanvas: drawingContext().canvas,
-  $: (selector) => element(selector), document: { activeElement: null, documentElement: { clientWidth: 320, clientHeight: 240 } },
+  originalCanvas: addCtx.canvas,
+  $: (selector) => element(selector), document: { activeElement: null, documentElement: { clientWidth: 320, clientHeight: 240 },
+    createElement() { const ctx = drawingContext(); ctx.canvas.getContext = () => ctx; return ctx.canvas; } },
   window: { innerWidth: 320, innerHeight: 240, addEventListener() {} }, crypto: { randomUUID: () => "key-1" },
   navigator: { clipboard: { writeText: async () => {} } },
   isBusy: () => false, catalogStagingEditsActive: () => false, currentImageActionPending: () => Boolean(state.pendingImageId), manualCanvasInputLocked: () => false, isProcessableImage: () => true, hasDurableHistory: () => false, clearBoundaryInteraction() {}, clearBoundaryConstruction() {}, closeBoundaryModeMenu: () => false,
@@ -140,7 +143,7 @@ assert.equal(test.rectangleDraftAt({ x: 25, y: 25 }).id, "rectangle");
 test.paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, { x: 1, y: 1 }, { x: 2, y: 2 }, "eraser", 3);
 test.paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, { x: 1, y: 1 }, { x: 2, y: 2 }, "exclude_eraser", 3);
 test.paintStrokeOnContexts(addCtx, exclusionCtx, exclusionEraseCtx, { x: 1, y: 1 }, { x: 2, y: 2 }, "brush", 3);
-assert.ok(addCtx.calls.includes("stroke") && exclusionCtx.calls.includes("stroke") && exclusionEraseCtx.calls.includes("stroke"));
+assert.ok(addCtx.calls.includes("image") && exclusionCtx.calls.includes("image") && exclusionCtx.calls.includes("stroke") && exclusionEraseCtx.calls.includes("stroke"));
 test.enableManualLayerForTool("brush"); test.enableManualLayerForTool("eraser"); test.enableManualLayerForTool("exclude_eraser");
 assert.deepEqual([state.manualEnabled, state.manualExclusionEnabled, state.manualExclusionEraseEnabled], [true, true, true]);
 

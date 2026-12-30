@@ -134,6 +134,16 @@ function catalogRow(windowState, row, layout) {
   return rowNode;
 }
 
+function updateCatalogSelection(item, windowState) {
+  const id = item.dataset.id;
+  const batch = windowState.scope === "overview" && state.batchMode;
+  const selected = batch && state.selectedImageIds.has(id);
+  item.classList.toggle("batch-selected", selected);
+  if (batch) item.setAttribute("aria-pressed", String(selected)); else item.removeAttribute?.("aria-pressed");
+  item.parentNode.setAttribute("aria-selected", String(windowState.scope === "gallery" ? id === state.currentId : selected));
+  item.tabIndex = id === windowState.focusId ? 0 : -1;
+}
+
 function setCatalogNode(windowState, image, index, layout, rowNode, deferred) {
   const { scope, nodes, options } = windowState;
   let item = nodes.get(image.id); let cell = item?.parentNode;
@@ -146,11 +156,9 @@ function setCatalogNode(windowState, image, index, layout, rowNode, deferred) {
   const current = image.id === state.currentId;
   item.classList.toggle("reorder-selected", scope === "overview" && image.id === state.reorder?.selectedId);
   item.classList.toggle("reorder-placeholder", scope === "overview" && ((Boolean(state.reorder?.drag?.moved) && image.id === state.reorder.drag.id) || state.reorder?.settle?.node === item));
-  const batchSelected = scope === "overview" && state.batchMode && state.selectedImageIds.has(image.id);
-  item.classList.toggle("current", current); item.classList.toggle("batch-selected", batchSelected); item.classList.toggle("hidden", isHidden(image));
+  item.classList.toggle("current", current); item.classList.toggle("hidden", isHidden(image));
   if (current) item.setAttribute("aria-current", "true"); else item.removeAttribute?.("aria-current");
-  if (scope === "overview" && state.batchMode) item.setAttribute("aria-pressed", String(batchSelected)); else item.removeAttribute?.("aria-pressed");
-  cell.setAttribute("aria-selected", String(scope === "gallery" ? current : batchSelected));
+  updateCatalogSelection(item, windowState);
   cell.setAttribute("aria-colindex", String(column + 1));
   const displayPath = imageDisplayPath(image);
   const preview = item.querySelector("img"); observeThumbnail(preview, image, scope); preview.alt = displayPath;
@@ -183,7 +191,7 @@ function setCatalogNode(windowState, image, index, layout, rowNode, deferred) {
   }
   item.onpointerdown = (event) => { if (event.button === 2) event.preventDefault?.(); };
   item.oncontextmenu = (event) => { if (state.reorder) { event.preventDefault(); return; } openCatalogContextMenu(event, image.id); };
-  item.tabIndex = image.id === windowState.focusId ? 0 : -1; item.setAttribute("aria-haspopup", "menu");
+  item.setAttribute("aria-haspopup", "menu");
   item.onkeydown = (event) => {
     if (event.key === "Enter" || event.key === " ") { event.preventDefault?.(); event.stopPropagation?.(); windowState.focusId = image.id; scope === "gallery" ? selectCatalogImage(image.id) : selectOverviewImage(image.id, event); }
     else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) { event.preventDefault?.(); event.stopPropagation?.(); openCatalogContextMenu(event, image.id); }
@@ -374,7 +382,7 @@ function reconcileOverviewSelection(visibleImages = overviewImages()) {
   const visibleIds = new Set(visibleImages.map((image) => image.id));
   state.selectedImageIds = new Set([...state.selectedImageIds].filter((imageId) => visibleIds.has(imageId)));
   if (!visibleIds.has(state.selectionAnchorId)) state.selectionAnchorId = null;
-  updateSelectionActionBar();
+  updateSelectionActionBar(visibleImages);
 }
 function syncOverviewFolders() {
   const select = $("#overviewFolder");
@@ -406,14 +414,15 @@ function selectOverviewImage(imageId, event = null) {
     if (state.selectedImageIds.has(imageId)) state.selectedImageIds.delete(imageId); else state.selectedImageIds.add(imageId);
     state.selectionAnchorId = imageId;
   }
-  updateSelectionActionBar();
-  renderOverview();
+  reconcileOverviewSelection(visibleImages);
+  const windowState = catalogWindows.get("overview");
+  for (const item of state.overviewNodes.values()) updateCatalogSelection(item, windowState);
 }
-function renderOverview(force = false) {
+function renderOverview(force = false, { syncFolders = true } = {}) {
   if (!force && state.viewMode !== "overview") return;
   const grid = $("#overviewGrid");
   if (!grid) return;
-  syncOverviewFolders();
+  if (syncFolders) syncOverviewFolders();
   const visibleImages = overviewImages();
   reconcileOverviewSelection(visibleImages);
   $("#overviewCount").textContent = t("overview.count", { visible: visibleImages.length, total: state.images.length });

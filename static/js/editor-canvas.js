@@ -31,6 +31,7 @@ function releaseHistoryCanvases() {
   for (const target of [historyAddCanvas, historyExclusionCanvas, historyExclusionEraseCanvas]) { target.width = 1; target.height = 1; }
 }
 function clearEditor() {
+  state.blinkOverlay?.release();
   if (typeof closeCandidatePadding === "function") closeCandidatePadding();
   closeBoundaryModeMenu({ restoreFocus: true });
   cancelFillWork();
@@ -488,7 +489,7 @@ async function decodeDraftImages(draft) {
   return results.map((result) => result.value);
 }
 
-async function saveDraft(historyIndexOverride = null) {
+async function saveDraft(historyIndexOverride = null, effectiveMask = null) {
   if (!state.currentId || !state.currentImage || !state.draftDirty) return;
   const imageId = state.currentId;
   const catalogEpoch = state.catalogEpoch;
@@ -506,7 +507,7 @@ async function saveDraft(historyIndexOverride = null) {
     historyRemovedCandidateIds: keepLocalHistory ? [...(state.historyRemovedCandidateIds || [])] : [],
     historyCandidateIds: keepLocalHistory ? [...(state.historyCandidateIds || [])] : [],
     historyEditorState: keepLocalHistory && state.historyEditorState ? structuredClone(state.historyEditorState) : null,
-    hasEffectiveMask: hasEffectiveMask(), defaultManualExclusionForced: state.settings?.detection?.exclude_forced_default !== false,
+    hasEffectiveMask: effectiveMask ?? hasEffectiveMask(), defaultManualExclusionForced: state.settings?.detection?.exclude_forced_default !== false,
   };
   state.draftDirty = false;
   state.draftLayerDirty.clear();
@@ -1015,6 +1016,11 @@ function composeCurrentMask(roi = null) {
   // Restore the regular union for display when a temporary forced union was
   // required.  The common all-forced path already has the correct display.
   if (hasNonForcedExclusion) composeEnabledExclusionMask(false, "", roi);
+  const overlay = state.blinkOverlay;
+  if (overlay?.key) {
+    if (roi) overlay.dirty = mergeMosaicPreviewRoi(overlay.dirty, roi);
+    else overlay.key = null;
+  }
   state.maskDirty = false;
 }
 function markDraftDirty(...layers) {
@@ -1369,44 +1375,52 @@ function clipRenderPane(target, offset = 0) {
   target.beginPath(); target.rect(offset, 0, pane.width, stage.clientHeight); target.clip();
 }
 
-function paintTintedLayer(color, opacity, offset, paintMask) {
-  // Keep blink composition at viewport size.  Reusing a full-resolution mask
-  // canvas here made each selected candidate re-tint the previous one.
-  setCssTransform(layerCtx); layerCtx.clearRect(0, 0, stage.clientWidth, stage.clientHeight);
-  layerCtx.save(); clipRenderPane(layerCtx, offset); paintMask(layerCtx); layerCtx.restore();
+function paintTintedLayer(color, opacity, offset, patch, paintMask) {
+  const { target, rect } = patch;
+  layerCtx.clearRect(...rect);
+  layerCtx.save(); setCssTransform(layerCtx); clipRenderPane(layerCtx, offset); paintMask(layerCtx); layerCtx.restore();
   layerCtx.save(); layerCtx.globalCompositeOperation = "source-in"; layerCtx.fillStyle = color;
-  layerCtx.fillRect(0, 0, stage.clientWidth, stage.clientHeight); layerCtx.restore();
-  setCssTransform(ctx); ctx.save(); clipRenderPane(ctx, offset); ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = opacity;
-  ctx.drawImage(layerCanvas, 0, 0, stage.clientWidth, stage.clientHeight); ctx.restore();
+  layerCtx.fillRect(...rect); layerCtx.restore();
+  target.globalAlpha = opacity;
+  // The destination is already clipped. Keeping a common origin avoids
+  // resampling the scratch layer at fractional viewport scales.
+  target.drawImage(layerCanvas, 0, 0);
 }
 
-function paintTintedMask(mask, color, opacity, offset, clipMask = null) {
-  if (!mask) return;
-  paintTintedLayer(color, opacity, offset, (target) => {
+function paintTintedMask(group, color, opacity, offset, patch) {
+  if (!group || !(group.normal.length || group.effective.length || group.erase)) return;
+  paintTintedLayer(color, opacity, offset, patch, (target) => {
     target.save(); applyImageDrawTransform(target, offset);
-    target.drawImage(mask, 0, 0);
-    if (clipMask) { target.globalCompositeOperation = "destination-in"; target.drawImage(clipMask, 0, 0); }
+    // Clip the effective union first so normal selections remain unrestricted.
+    if (group.effective.length) {
+      for (const mask of group.effective) target.drawImage(mask, 0, 0);
+      target.globalCompositeOperation = "destination-in";
+      target.drawImage(group.clip, 0, 0);
+      target.globalCompositeOperation = "source-over";
+    }
+    for (const mask of group.normal) target.drawImage(mask, 0, 0);
+    if (group.erase) {
+      target.setTransform(1, 0, 0, 1, 0, 0);
+      target.drawImage(boundaryOverlayCanvas, 0, 0);
+    }
     target.restore();
   });
 }
 
-function paintEffectiveManualExclusionErase(offset, color, opacity) {
+function prepareEffectiveManualExclusionErase(offset, patch) {
   // The erase overlay is only meaningful where an enabled exclusion existed
   // before the erase.  Build that union in a viewport layer so the cached
   // post-erase exclusion canvas remains untouched.
-  setCssTransform(boundaryOverlayCtx); boundaryOverlayCtx.clearRect(0, 0, stage.clientWidth, stage.clientHeight);
-  boundaryOverlayCtx.save(); clipRenderPane(boundaryOverlayCtx, offset);
+  boundaryOverlayCtx.clearRect(...patch.rect);
+  boundaryOverlayCtx.save(); setCssTransform(boundaryOverlayCtx); clipRenderPane(boundaryOverlayCtx, offset);
   applyImageDrawTransform(boundaryOverlayCtx, offset);
   for (const candidate of state.candidates) {
     if (!state.removedCandidateIds.has(candidate.id) && candidate.enabled && candidate.role === "exclude") boundaryOverlayCtx.drawImage(candidateMaskImage(candidate.id), 0, 0);
   }
   if (state.manualExclusionEnabled) boundaryOverlayCtx.drawImage(exclusionCanvas, 0, 0);
+  boundaryOverlayCtx.globalCompositeOperation = "destination-in";
+  boundaryOverlayCtx.drawImage(exclusionEraseCanvas, 0, 0);
   boundaryOverlayCtx.restore();
-  paintTintedLayer(color, opacity, offset, (target) => {
-    target.save(); applyImageDrawTransform(target, offset); target.drawImage(exclusionEraseCanvas, 0, 0); target.restore();
-    target.save(); target.setTransform(1, 0, 0, 1, 0, 0); target.globalCompositeOperation = "destination-in";
-    target.drawImage(boundaryOverlayCanvas, 0, 0); target.restore();
-  });
 }
 
 function selectedCandidateMask(id, role, enabled, mask, mode, exclusionMask) {
@@ -1415,33 +1429,104 @@ function selectedCandidateMask(id, role, enabled, mask, mode, exclusionMask) {
   return { mask, clip: role === "apply" ? combinedCanvas : exclusionMask };
 }
 
-function drawCandidateBlinkOverlay(offset = 0) {
-  if (!state.blinkCandidateIds.size || !state.currentImage || !state.blinkPhase) return;
-  const settings = state.settings?.display || { apply_color: "#ff3d4d", exclude_color: "#28d3ff", overlay_opacity: 0.78 };
+function composeBlinkLayers(offset, settings, patch) {
   const configuredOpacity = Number(settings.overlay_opacity);
   const opacity = Number.isFinite(configuredOpacity) ? configuredOpacity : 0.78;
-  const exclusionMask = effectiveExclusionCanvas;
-  const paintSelected = (id, role, enabled, mask) => {
+  const apply = { normal: [], effective: [] };
+  const exclude = { normal: [], effective: [] };
+  const collect = (id, role, enabled, mask) => {
     if (!state.blinkCandidateIds.has(id)) return;
-    const selected = selectedCandidateMask(id, role, enabled, mask, state.blinkModes.get(id) || "normal", exclusionMask);
+    const selected = selectedCandidateMask(id, role, enabled, mask, state.blinkModes.get(id) || "normal", effectiveExclusionCanvas);
     if (!selected) return;
-    if (selected.mask) paintTintedMask(selected.mask, role === "apply" ? settings.apply_color : settings.exclude_color, opacity, offset, selected.clip);
-    else paintTintedMask(selected, role === "apply" ? settings.apply_color : settings.exclude_color, opacity, offset);
+    const group = role === "apply" ? apply : exclude;
+    if (selected.mask) {
+      group.effective.push(selected.mask);
+      group.clip = selected.clip;
+    } else group.normal.push(selected);
   };
-  paintSelected("manual:apply", "apply", state.manualEnabled, addCanvas);
-  paintSelected("manual:exclude", "exclude", state.manualExclusionEnabled, exclusionCanvas);
+  collect("manual:apply", "apply", state.manualEnabled, addCanvas);
+  collect("manual:exclude", "exclude", state.manualExclusionEnabled, exclusionCanvas);
   // Erasing an exclusion restores mosaic, so its review color follows APPLY.
   if (state.blinkCandidateIds.has("manual:excludeErase")) {
     const mode = state.blinkModes.get("manual:excludeErase") || "normal";
     if (mode === "effective") {
-      if (state.manualExclusionEraseEnabled) paintEffectiveManualExclusionErase(offset, settings.apply_color, opacity);
-    } else paintTintedMask(exclusionEraseCanvas, settings.apply_color, opacity, offset);
+      if (state.manualExclusionEraseEnabled) {
+        prepareEffectiveManualExclusionErase(offset, patch);
+        apply.erase = true;
+      }
+    } else apply.normal.push(exclusionEraseCanvas);
   }
   for (const candidate of state.candidates) {
     if (state.removedCandidateIds.has(candidate.id)) continue;
     if (!state.blinkCandidateIds.has(candidate.id)) continue;
-    paintSelected(candidate.id, candidate.role === "exclude" ? "exclude" : "apply", candidate.enabled, candidateMaskImage(candidate.id));
+    collect(candidate.id, candidate.role === "exclude" ? "exclude" : "apply", candidate.enabled, candidateMaskImage(candidate.id));
   }
+  paintTintedMask(apply, settings.apply_color, opacity, offset, patch);
+  paintTintedMask(exclude, settings.exclude_color, opacity, offset, patch);
+}
+
+function blinkPatchRect(roi, offset, dpr) {
+  if (!roi) return [0, 0, canvas.width, canvas.height];
+  const a = transformImagePoint({ x: roi.left, y: roi.top });
+  const b = transformImagePoint({ x: roi.right, y: roi.bottom });
+  const scale = state.view.scale * dpr;
+  const x = (offset + state.view.x) * dpr, y = state.view.y * dpr;
+  // Include neighbouring source and destination pixels sampled by interpolation.
+  const pad = scale + 2;
+  const left = Math.max(0, Math.floor(x + Math.min(a.x, b.x) * scale - pad));
+  const top = Math.max(0, Math.floor(y + Math.min(a.y, b.y) * scale - pad));
+  const right = Math.min(canvas.width, Math.ceil(x + Math.max(a.x, b.x) * scale + pad));
+  const bottom = Math.min(canvas.height, Math.ceil(y + Math.max(a.y, b.y) * scale + pad));
+  return [left, top, right - left, bottom - top];
+}
+
+function repaintBlinkPatch(target, rect, offset, settings) {
+  if (rect[2] <= 0 || rect[3] <= 0) return;
+  // Clip in physical pixels before applying the image transform. In particular,
+  // source-in and destination-in must not clear pixels outside the dirty area.
+  const contexts = [target, layerCtx, boundaryOverlayCtx];
+  for (const context of contexts) {
+    context.save(); context.setTransform(1, 0, 0, 1, 0, 0);
+    // Sample binary masks and their clips at the same source pixel. Interpolated
+    // edges would accumulate opacity where several masks cover the same edge.
+    context.imageSmoothingEnabled = false;
+    context.beginPath(); context.rect(...rect); context.clip();
+  }
+  try {
+    target.clearRect(...rect);
+    composeBlinkLayers(offset, settings, { target, rect });
+  } finally {
+    for (const context of contexts) context.restore();
+  }
+}
+
+function drawCandidateBlinkOverlay(offset = 0) {
+  if (!state.blinkCandidateIds.size || !state.currentImage || !state.blinkPhase) return;
+  const settings = state.settings?.display || { apply_color: "#ff3d4d", exclude_color: "#28d3ff", overlay_opacity: 0.78 };
+  const dpr = window.devicePixelRatio || 1;
+  if (!state.blinkOverlay) {
+    const surface = document.createElement("canvas");
+    state.blinkOverlay = {
+      canvas: surface, target: surface.getContext("2d"),
+      release() { surface.width = 1; state.blinkOverlay = null; },
+    };
+  }
+  const overlay = state.blinkOverlay;
+  const key = [state.currentImage, canvas.width, canvas.height, dpr, state.displayMode, offset, state.compareSplit,
+    state.view.x, state.view.y, state.view.scale, desiredFlipHorizontal(), desiredFlipVertical(),
+    settings.apply_color, settings.exclude_color, settings.overlay_opacity,
+    state.manualEnabled, state.manualExclusionEnabled, state.manualExclusionEraseEnabled];
+  const full = !overlay.key || key.some((value, i) => value !== overlay.key[i]);
+  if (full || overlay.dirty) {
+    if (overlay.canvas.width !== canvas.width) overlay.canvas.width = canvas.width;
+    if (overlay.canvas.height !== canvas.height) overlay.canvas.height = canvas.height;
+    repaintBlinkPatch(overlay.target, blinkPatchRect(full ? null : overlay.dirty, offset, dpr), offset, settings);
+    overlay.key = key;
+    overlay.dirty = null;
+  }
+  ctx.save(); setCssTransform(ctx); clipRenderPane(ctx, offset);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+  ctx.drawImage(overlay.canvas, 0, 0); ctx.restore();
 }
 
 function drawCompareRangeOverlay(offset) {

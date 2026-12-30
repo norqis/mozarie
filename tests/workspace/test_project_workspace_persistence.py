@@ -156,7 +156,7 @@ class ProjectWorkspaceCoverageTests(unittest.TestCase):
             store.delete_project(other["id"])
             self.assertIsNone(store.project(other["id"]))
             record = self.record("a.png")
-            provisional, _source, _images = store.create_projectless_native_workspace(native, [record])
+            provisional, _source, _images = store.create_native_workspace(native, [record])
             store.activate_projectless_catalog(provisional)
             self.assertEqual(store.active_projectless_catalog(), provisional)
             store.delete_project(provisional)

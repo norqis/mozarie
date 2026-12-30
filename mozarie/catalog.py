@@ -441,19 +441,19 @@ class CatalogMixin:
             and (catalog_generation is None or self.catalog_generation == catalog_generation)
         )
 
-    def set_root(self, raw_path: str, *, expected_project_id: str | None = None,
+    def set_root(self, raw_path: str, *, new_project_name: str | None = None, expected_project_id: str | None = None,
                  expected_catalog_generation: int | None = None) -> list[dict[str, Any]]:
         with self.import_lock:
             with self.lock:
                 if expected_catalog_generation is not None:
                     self._assert_catalog_expectation(expected_project_id, expected_catalog_generation)
-            return self._set_root(raw_path)
+            return self._set_root(raw_path, inherit_current_catalog=new_project_name is None, new_project_name=new_project_name)
 
     def _set_root(self, raw_path: str, project_id: str | None = None, *, defer_replace: bool = False,
                    relink_source_id: str | None = None, allow_new: bool = True,
                    inherit_current_catalog: bool = True, staging: bool = False,
                    staged_source_mismatches: dict[str, bool] | None = None,
-                   staged_source_id: str | None = None) -> list[Any]:
+                   staged_source_id: str | None = None, new_project_name: str | None = None) -> list[Any]:
         if not raw_path or not isinstance(raw_path, str):
             raise ClientError("Windowsフォルダを入力してください。", "input_invalid")
         candidate = Path(raw_path).expanduser()
@@ -670,14 +670,31 @@ class CatalogMixin:
             raise ClientError("指定フォルダーの対応画像を読み込めませんでした。", "image_read_failed", {"failures": scan_failures})
         # Give each new batch a stable insertion order independent of scan worker timing.
         records.sort(key=lambda record: (record.relative_path.casefold(), record.relative_path))
-        # A fresh unnamed folder becomes durable only after every source image
-        # has passed the scan above. Failed scans leave the prior workspace and
-        # its undo history untouched.
-        created_projectless_id: str | None = None
-        created_projectless_stored: dict[str, dict[str, Any]] | None = None
+        # A new workspace owns just this folder. Publish it only after scanning
+        # and inserting its records, without borrowing the current project's state.
         if catalog_id is None:
-            created_projectless_id, source_id, created_projectless_stored = self.workspace_store.create_projectless_native_workspace(root, records)
-            catalog_id = created_projectless_id
+            try:
+                catalog_id, source_id, stored = self.workspace_store.create_native_workspace(root, records, name=new_project_name)
+            except ProjectNameAlreadyExistsError as exc:
+                raise ClientError("", "project_name_duplicate") from exc
+            try:
+                records, mismatches = self._apply_source_state(records, stored, source_id, root)
+                unnamed = new_project_name is None
+                images = self._replace_catalog(
+                    root, records, prehydrated=self._stage_workspace_candidates(records),
+                    publish_sources=self.workspace_store.project_sources(catalog_id),
+                    publish_catalog_id=None if unnamed else catalog_id,
+                    publish_workspace_id=catalog_id if unnamed else None,
+                    publish_active_workspace_id=catalog_id if unnamed else None,
+                    publish_source_mismatches=mismatches,
+                    discard_workspace_id=previous_workspace_id if previous_catalog_id is None else None,
+                )
+            except Exception:
+                self.workspace_store.delete_project(catalog_id)
+                raise
+            with self.lock:
+                self.last_folder_scan_failures = sorted(scan_failures, key=lambda item: (item["relativePath"].casefold(), item["relativePath"]))
+            return images
         new_source = source_id is None
         if new_source:
             source_id = self.workspace_store.ensure_project_source(
@@ -697,9 +714,7 @@ class CatalogMixin:
             )
 
         try:
-            if created_projectless_stored is not None:
-                stored = created_projectless_stored
-            elif staging:
+            if staging:
                 stored = self.workspace_store.preview_reconcile_images(catalog_id, source_id, records)
             elif relink_source_id:
                 relink_previous_source = self.workspace_store.native_source(catalog_id, source_id)
@@ -728,22 +743,14 @@ class CatalogMixin:
             else:
                 stored = {}
         except ProjectSourcePathConflictError as exc:
-            if created_projectless_id is not None:
-                self.workspace_store.delete_project(created_projectless_id)
             if relink_source_id:
                 raise ClientError("このプロジェクトの別の元フォルダーに同じパスが設定されています。", "project_source_conflict") from exc
             raise
         except ProjectSourceNoMatchError as exc:
-            if created_projectless_id is not None:
-                self.workspace_store.delete_project(created_projectless_id)
             raise ClientError("指定したフォルダーに、この元フォルダーの画像がありません。", "project_source_no_match") from exc
         except ProjectSourceUnavailableError as exc:
-            if created_projectless_id is not None:
-                self.workspace_store.delete_project(created_projectless_id)
             raise ClientError("元フォルダーが見つかりません。", "project_source_unavailable") from exc
         except ValueError as exc:
-            if created_projectless_id is not None:
-                self.workspace_store.delete_project(created_projectless_id)
             if relink_source_id:
                 raise ClientError("元フォルダーを読み込めません。", "project_source_unavailable") from exc
             raise
@@ -786,8 +793,6 @@ class CatalogMixin:
             publish_sources = self.workspace_store.project_sources(catalog_id) if catalog_id is not None else []
         except Exception:
             rollback_native_relink()
-            if created_projectless_id is not None:
-                self.workspace_store.delete_project(created_projectless_id)
             raise
         with self.lock:
             publish_mismatches = {image_id: dimensions for image_id, dimensions in self.source_mismatches.items()
@@ -796,14 +801,11 @@ class CatalogMixin:
         try:
             images = self._replace_catalog(root, records, detach_project=not inherit_current_catalog, prehydrated=prehydrated,
                                            publish_workspace_id=catalog_id if previous_catalog_id is None else None,
-                                           publish_active_workspace_id=created_projectless_id,
                                            discard_workspace_id=previous_workspace_id if previous_catalog_id is None else None,
                                            publish_source_mismatches=publish_mismatches if catalog_id is not None else None,
                                            publish_sources=publish_sources)
         except Exception:
             rollback_native_relink()
-            if created_projectless_id is not None:
-                self.workspace_store.delete_project(created_projectless_id)
             raise
         with self.lock:
             self.project_read_only = completed
@@ -2801,7 +2803,7 @@ class CatalogMixin:
                 return result
 
     @staticmethod
-    def _decode_workspace_mask(value: Any) -> bytes | None:
+    def _workspace_mask_bytes(value: Any) -> bytes | None:
         if value is None or value == "": return None
         if isinstance(value, bytes):
             raw = value
@@ -2814,9 +2816,11 @@ class CatalogMixin:
                 raise ClientError("手描きマスクが正しくありません。", "input_invalid") from exc
         if not raw.startswith(PNG_SIGNATURE):
             raise ClientError("手描きマスクが正しくありません。", "input_invalid")
-        # Only dirty layers reach this decoder during an incremental save, so
-        # validating here preserves the old API contract without reopening the
-        # two unchanged 4K layers.
+        return raw
+
+    @classmethod
+    def _decode_workspace_mask(cls, value: Any) -> bytes | None:
+        raw = cls._workspace_mask_bytes(value)
         try:
             WorkspaceStore._decode_png_mask(raw)
         except ValueError as exc:
@@ -2851,10 +2855,16 @@ class CatalogMixin:
                 candidates = list(self.candidates.get(image_id, []))
             # Image ownership stays locked; unrelated catalogue reads need not
             # wait for full-resolution PNG decoding and mask composition.
+            existing = None
             if committed.get("dirtyLayers") is not None:
-                existing = self.workspace_store.manual(image_id, self._encode_workspace_mask) if self.workspace_id else self.projectless_manual_drafts.get(image_id)
-                for layer in ("add", "exclusion", "exclusionErase"):
-                    committed.setdefault(layer, (existing or {}).get(layer, ""))
+                existing = self.workspace_store.manual(image_id, None) if self.workspace_id else self.projectless_manual_drafts.get(image_id)
+            # Composition below validates active PNGs. Disabled layers still
+            # need validation, even when they do not affect the gallery flag.
+            for layer, flag in (("add", "manualEnabled"), ("exclusion", "manualExclusionEnabled"),
+                                ("exclusionErase", "manualExclusionEraseEnabled")):
+                value = committed.get(layer, (existing or {}).get(layer))
+                decode = self._decode_workspace_mask if committed.get(flag) is False else self._workspace_mask_bytes
+                committed[layer] = decode(value)
             committed["hasEffectiveMask"] = self._effective_mask_for_draft(image_id, candidates, committed)
             with self.lock:
                 self._assert_image_editable(image_id)
@@ -2863,7 +2873,7 @@ class CatalogMixin:
                 try:
                     # The manual row, its normalized removal IDs, exact candidate
                     # revision, and gallery scalar are one SQLite transaction.
-                    revision = self.workspace_store.save_manual(image_id, committed, self._decode_workspace_mask)
+                    revision = self.workspace_store.save_manual(image_id, committed, self._workspace_mask_bytes)
                     return revision
                 except ClientError:
                     raise

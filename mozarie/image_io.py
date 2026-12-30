@@ -464,12 +464,10 @@ def _apply_mosaic_to_image(image: Image.Image, mask: np.ndarray, block_size: int
 
     for top in range(0, height, block_size):
         bottom = min(height, top + block_size)
-        source_rows = image_array[top:bottom]
         selected = mask[top:bottom] > 0
-        # First collapse the block-row vertically, then horizontally.  The
-        # calculations stay in int64 just like the former bincount path.
-        selected_columns = selected.sum(axis=0, dtype=np.int64)
-        counts = np.add.reduceat(selected_columns, x_starts)
+        if not selected.any():
+            continue
+        source_rows = image_array[top:bottom]
 
         if original_mode in {"RGBA", "LA"}:
             alpha = source_rows[..., -1].astype(np.int64, copy=False)
@@ -492,6 +490,8 @@ def _apply_mosaic_to_image(image: Image.Image, mask: np.ndarray, block_size: int
             output_rows[apply] = np.broadcast_to(per_column, output_rows.shape)[apply]
             continue
 
+        selected_columns = selected.sum(axis=0, dtype=np.int64)
+        counts = np.add.reduceat(selected_columns, x_starts)
         valid = counts > 0
         if original_mode == "L":
             values = source_rows.astype(np.int64, copy=False)
