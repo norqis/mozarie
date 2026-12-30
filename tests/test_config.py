@@ -336,7 +336,7 @@ class SettingsTests(unittest.TestCase):
         defaults = default_settings()
         expected = {
             "cycleMosaicTool": "Q", "cycleExclusionTool": "W",
-            "mosaicBrush": "B", "mosaicFill": "K", "mosaicEraser": "E",
+            "mosaicBrush": "B", "mosaicFill": "K",
             "boundaryMenu": "T", "boundaryRectangle": "R", "boundaryPolygon": "P", "boundaryBrush": "C",
             "exclusionBrush": "Shift+B", "exclusionFill": "Shift+K", "exclusionEraser": "Shift+E",
             "singleView": "1", "compareView": "2", "fitView": "F",
@@ -347,12 +347,18 @@ class SettingsTests(unittest.TestCase):
         for action, binding in expected.items():
             self.assertEqual(defaults["shortcuts"]["bindings"][action], binding)
             self.assertTrue(defaults["shortcuts"]["actions"][action])
-        self.assertEqual(len(set(defaults["shortcuts"]["bindings"].values())), 38)
+        self.assertEqual(len(set(defaults["shortcuts"]["bindings"].values())), 37)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); config = root / "config"; config.mkdir()
             (config / "defaults.json").write_text(json.dumps(defaults), encoding="utf-8")
+            legacy = copy.deepcopy(defaults)
+            legacy["shortcuts"]["bindings"].update({"mosaicEraser": "E", "mosaicBrush": "Shift+G"})
+            legacy["shortcuts"]["actions"].update({"mosaicEraser": True, "flipVertical": False})
+            (config / "local.json").write_text(json.dumps(legacy), encoding="utf-8")
             store = SettingsStore(root)
-            saved = store.save({"shortcuts": {"bindings": {"cycleMosaicTool": "Shift+Q"}, "actions": {"flipVertical": False}}})
+            self.assertEqual(store.load()["shortcuts"]["bindings"]["mosaicBrush"], "Shift+G")
+            saved = store.save({"shortcuts": {"bindings": {"cycleMosaicTool": "Shift+Q"}}})
+            self.assertEqual(saved["shortcuts"]["bindings"]["mosaicBrush"], "Shift+G")
             self.assertEqual(SettingsStore(root).load()["shortcuts"], saved["shortcuts"])
             self.assertEqual(saved["shortcuts"]["bindings"]["cycleMosaicTool"], "Shift+Q")
             self.assertFalse(saved["shortcuts"]["actions"]["flipVertical"])
@@ -383,7 +389,7 @@ class SettingsTests(unittest.TestCase):
             for action, preferred in additions.items():
                 self.assertNotEqual(migrated["bindings"][action], preferred)
                 self.assertFalse(migrated["actions"][action])
-            self.assertEqual(len(set(migrated["bindings"].values())), 38)
+            self.assertEqual(len(set(migrated["bindings"].values())), 37)
             store.save({"shortcuts": migrated})
             self.assertEqual(SettingsStore(root).load()["shortcuts"], migrated)
 
@@ -411,6 +417,6 @@ class SettingsTests(unittest.TestCase):
                 self.assertNotEqual(shortcuts["bindings"][action], defaults["shortcuts"]["bindings"][action])
                 self.assertNotIn("legacy disabled", shortcuts["bindings"][action])
             self.assertEqual(shortcuts["bindings"]["mosaicBrush"], "B")
-            self.assertEqual(len(set(shortcuts["bindings"].values())), 38)
+            self.assertEqual(len(set(shortcuts["bindings"].values())), 37)
             store.save({"shortcuts": shortcuts})
             self.assertEqual(SettingsStore(root).load()["shortcuts"], shortcuts)

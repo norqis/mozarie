@@ -158,7 +158,6 @@
   "editor.empty": "Select an image from the list.",
   "editor.eraser": "Exclude brush",
   "editor.excludeEraser": "Exclusion eraser",
-  "editor.mosaicEraser": "Mosaic eraser",
   "editor.mosaicFill": "Mosaic by color",
   "editor.mosaicTools": "Mosaic editing",
   "editor.exclusionTools": "Exclusion editing",

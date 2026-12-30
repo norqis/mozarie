@@ -1267,7 +1267,7 @@ function bindEvents() {
     overviewQueryTimer = setTimeout(() => { reconcileOverviewSelection(); renderOverview(); }, 120);
   });
   $("#overviewFolder").addEventListener("change", (event) => { state.overviewFolder = event.target.value; reconcileOverviewSelection(); renderOverview(); });
-  $("#brushTool").addEventListener("click", () => setTool("brush")); $("#mosaicEraserTool").addEventListener("click", () => setTool("mosaic_eraser")); $("#eraserTool").addEventListener("click", () => setTool("eraser"));
+  $("#brushTool").addEventListener("click", () => setTool("brush")); $("#eraserTool").addEventListener("click", () => setTool("eraser"));
   $("#excludeEraserTool").addEventListener("click", () => setTool("exclude_eraser"));
   $("#boundaryTool").addEventListener("click", () => {
     setBoundaryModeMenuOpen($("#boundaryModeMenu").hidden);

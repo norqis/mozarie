@@ -1091,7 +1091,7 @@ function paintMosaicPreviewAt(offset) {
 
 function updateBrushCursor() {
   const cursor = $("#brushCursor");
-  if (!state.hover || !state.currentImage || state.panning || isBusy() || state.importing || !["brush", "mosaic_eraser", "eraser", "exclude_eraser", "boundary_brush"].includes(state.tool)) { cursor.hidden = true; state.brushCursorGeometry = ""; return; }
+  if (!state.hover || !state.currentImage || state.panning || isBusy() || state.importing || !["brush", "eraser", "exclude_eraser", "boundary_brush"].includes(state.tool)) { cursor.hidden = true; state.brushCursorGeometry = ""; return; }
   const radius = Math.max(1, Number($("#brushSize").value) * state.view.scale / 2);
   const point = transformImagePoint(state.hover);
   const x = compareSideOffset(state.hoverDisplaySide) + state.view.x + point.x * state.view.scale;
@@ -1101,7 +1101,7 @@ function updateBrushCursor() {
   cursor.hidden = false;
   if (state.brushCursorGeometry !== geometry) {
     state.brushCursorGeometry = geometry;
-    cursor.classList.toggle("eraser", ["mosaic_eraser", "eraser", "exclude_eraser"].includes(state.tool));
+    cursor.classList.toggle("eraser", ["eraser", "exclude_eraser"].includes(state.tool));
     cursor.classList.toggle("boundary-brush", state.tool === "boundary_brush");
     cursor.style.width = `${diameter}px`; cursor.style.height = `${diameter}px`;
   }

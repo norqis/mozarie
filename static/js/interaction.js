@@ -9,7 +9,7 @@ function setTool(tool) {
   if (!boundaryTools.has(tool)) clearBoundaryInteraction();
   else if (state.tool !== tool) clearBoundaryConstruction();
   state.tool = tool;
-  for (const [id, name] of [["#mosaicAreaBucketTool", "area_bucket"], ["#mosaicEncloseTool", "area_enclose"], ["#excludeAreaBucketTool", "exclude_area_bucket"], ["#excludeEncloseTool", "exclude_area_enclose"], ["#brushTool", "brush"], ["#bucketTool", "bucket"], ["#mosaicEraserTool", "mosaic_eraser"], ["#eraserTool", "eraser"], ["#excludeBucketTool", "exclude_bucket"], ["#excludeEraserTool", "exclude_eraser"], ["#rectangleTool", "boundary"], ["#polygonTool", "polygon"], ["#boundaryBrushTool", "boundary_brush"]]) {
+  for (const [id, name] of [["#mosaicAreaBucketTool", "area_bucket"], ["#mosaicEncloseTool", "area_enclose"], ["#excludeAreaBucketTool", "exclude_area_bucket"], ["#excludeEncloseTool", "exclude_area_enclose"], ["#brushTool", "brush"], ["#bucketTool", "bucket"], ["#eraserTool", "eraser"], ["#excludeBucketTool", "exclude_bucket"], ["#excludeEraserTool", "exclude_eraser"], ["#rectangleTool", "boundary"], ["#polygonTool", "polygon"], ["#boundaryBrushTool", "boundary_brush"]]) {
     const active = tool === name; $(id).classList.toggle("active", active); $(id).setAttribute("aria-pressed", String(active));
   }
   $("#boundaryTool").classList.toggle("active", boundaryTools.has(tool));
@@ -1318,7 +1318,7 @@ function handleEditorKeydown(event) {
 
 const TOOLBAR_SHORTCUT_BUTTONS = {
   mosaicAreaBucket: "#mosaicAreaBucketTool", mosaicEnclose: "#mosaicEncloseTool", exclusionAreaBucket: "#excludeAreaBucketTool", exclusionEnclose: "#excludeEncloseTool",
-  mosaicBrush: "#brushTool", mosaicFill: "#bucketTool", mosaicEraser: "#mosaicEraserTool",
+  mosaicBrush: "#brushTool", mosaicFill: "#bucketTool",
   boundaryMenu: "#boundaryTool", boundaryRectangle: "#rectangleTool", boundaryPolygon: "#polygonTool", boundaryBrush: "#boundaryBrushTool",
   exclusionBrush: "#eraserTool", exclusionFill: "#excludeBucketTool", exclusionEraser: "#excludeEraserTool",
   singleView: "#singleViewButton", compareView: "#compareViewButton", fitView: "#fitButton",
@@ -1327,7 +1327,7 @@ const TOOLBAR_SHORTCUT_BUTTONS = {
   exclusionDetectionRanges: '[data-candidate-display-toggle="exclude"]', exclusionAppliedRanges: '[data-candidate-effective-toggle="exclude"]',
 };
 const TOOLBAR_SHORTCUT_CYCLES = {
-  cycleMosaicTool: [["brush", "mosaicBrush"], ["bucket", "mosaicFill"], ["area_bucket", "mosaicAreaBucket"], ["area_enclose", "mosaicEnclose"], ["mosaic_eraser", "mosaicEraser"], ["boundary", "boundaryRectangle"], ["polygon", "boundaryPolygon"], ["boundary_brush", "boundaryBrush"]],
+  cycleMosaicTool: [["brush", "mosaicBrush"], ["bucket", "mosaicFill"], ["area_bucket", "mosaicAreaBucket"], ["area_enclose", "mosaicEnclose"], ["boundary", "boundaryRectangle"], ["polygon", "boundaryPolygon"], ["boundary_brush", "boundaryBrush"]],
   cycleExclusionTool: [["eraser", "exclusionBrush"], ["exclude_bucket", "exclusionFill"], ["exclude_area_bucket", "exclusionAreaBucket"], ["exclude_area_enclose", "exclusionEnclose"], ["exclude_eraser", "exclusionEraser"]],
 };
 

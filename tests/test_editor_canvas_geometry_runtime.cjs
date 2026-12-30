@@ -273,7 +273,7 @@ state.candidates = []; state.removedCandidateIds = new Set(); state.currentId = 
 context.combinedCanvas.ctx.alpha = 255; state.maskStatus.set("image", true);
 assert.equal(test.refreshMaskStatus(false), false, "unchanged mask status updates controls without redrawing the catalogue");
 
-state.hover = { x: 3, y: 4 }; state.tool = "mosaic_eraser"; test.updateBrushCursor();
+state.hover = { x: 3, y: 4 }; state.tool = "exclude_eraser"; test.updateBrushCursor();
 assert.equal(element("#brushCursor").classList.contains("eraser"), true, "eraser cursors use a dashed ring");
 state.tool = "brush"; test.updateBrushCursor();
 assert.equal(element("#brushCursor").classList.contains("eraser"), false, "brush cursor restores a solid ring");

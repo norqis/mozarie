@@ -44,7 +44,7 @@ async function layerPixels(page) {
     return {
       candidate: alpha(combinedCtx, 9, 9),
       paddingPreviewOnly: alpha(combinedCtx, 16, 10),
-      erasedClick: alpha(combinedCtx, 48, 8),
+      stamp: alpha(combinedCtx, 48, 8),
       dragged: alpha(addCtx, 54, 30),
       excluded: alpha(combinedCtx, 41, 30),
       restored: alpha(combinedCtx, 47, 30),
@@ -110,14 +110,14 @@ async function main() {
     await flushGesture(page);
     assert.equal(await page.locator("#candidatePaddingPopover").isVisible(), false, "canvas input closes the padding preview");
     let pixels = await layerPixels(page);
-    assert.ok(pixels.candidate > 0 && pixels.erasedClick > 0, "the committed candidate and clicked brush stamp are active");
+    assert.ok(pixels.candidate > 0 && pixels.stamp > 0, "the committed candidate and clicked brush stamp are active");
     assert.equal(pixels.paddingPreviewOnly, 0, "the cancelled padding preview is removed before the brush ROI is composed");
 
+    await page.locator("#undoButton").click();
+    await page.waitForFunction(() => !state.projectHistoryBusy && document.querySelector("#redoButton")?.disabled === false);
+    assert.equal((await layerPixels(page)).stamp, 0, "Undo clears the clicked stamp");
     await page.locator("#brushTool").click();
     await dragImage(page, { x: 36, y: 30 }, { x: 56, y: 30 });
-    await flushGesture(page);
-    await page.locator("#mosaicEraserTool").click();
-    await clickImage(page, 48, 8);
     await flushGesture(page);
     await page.locator("#eraserTool").click();
     await dragImage(page, { x: 40, y: 30 }, { x: 50, y: 30 });
@@ -127,7 +127,7 @@ async function main() {
     await flushGesture(page);
 
     pixels = await layerPixels(page);
-    assert.equal(pixels.erasedClick, 0, "mosaic eraser clears only the clicked stamp");
+    assert.equal(pixels.stamp, 0, "later gestures leave the undone stamp clear");
     assert.ok(pixels.dragged > 0 && pixels.exclusion > 0 && pixels.exclusionErase > 0, "drag, exclusion and exclusion erase reach their durable layers");
     assert.equal(pixels.excluded, 0, "forced exclusion removes the drag at a non-erased point");
     assert.ok(pixels.restored > 0, "exclusion erase restores the underlying mosaic");
@@ -153,8 +153,8 @@ async function main() {
     await selectCurrentImage(page);
     pixels = await layerPixels(page);
     assert.deepEqual(
-      { candidate: pixels.candidate > 0, paddingPreviewOnly: pixels.paddingPreviewOnly, erasedClick: pixels.erasedClick, dragged: pixels.dragged > 0, excluded: pixels.excluded, restored: pixels.restored > 0 },
-      { candidate: true, paddingPreviewOnly: 0, erasedClick: 0, dragged: true, excluded: 0, restored: true },
+      { candidate: pixels.candidate > 0, paddingPreviewOnly: pixels.paddingPreviewOnly, stamp: pixels.stamp, dragged: pixels.dragged > 0, excluded: pixels.excluded, restored: pixels.restored > 0 },
+      { candidate: true, paddingPreviewOnly: 0, stamp: 0, dragged: true, excluded: 0, restored: true },
       "project reopen decodes the same localized SQLite PNG layers",
     );
 

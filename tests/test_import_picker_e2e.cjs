@@ -1441,7 +1441,7 @@ async function runDynamicProjectAndShortcutScenario(browser, fixtureUrl, setting
 
     await page.locator("#settingsButton").click();
     await page.locator("#settingsTabShortcuts").click();
-    const shortcutKeys = ["previous", "next", "previousVisible", "nextVisible", "first", "last", "reviewAndNext", "removeImage", "renameImage", "toggleOverview", "undo", "redo", "cycleMosaicTool", "cycleExclusionTool", "mosaicAreaBucket", "mosaicEnclose", "exclusionAreaBucket", "exclusionEnclose", "mosaicBrush", "mosaicFill", "mosaicEraser", "boundaryMenu", "boundaryRectangle", "boundaryPolygon", "boundaryBrush", "exclusionBrush", "exclusionFill", "exclusionEraser", "singleView", "compareView", "fitView", "flipHorizontal", "flipVertical", "mosaicPreview", "mosaicDetectionRanges", "mosaicAppliedRanges", "exclusionDetectionRanges", "exclusionAppliedRanges"];
+    const shortcutKeys = ["previous", "next", "previousVisible", "nextVisible", "first", "last", "reviewAndNext", "removeImage", "renameImage", "toggleOverview", "undo", "redo", "cycleMosaicTool", "cycleExclusionTool", "mosaicAreaBucket", "mosaicEnclose", "exclusionAreaBucket", "exclusionEnclose", "mosaicBrush", "mosaicFill", "boundaryMenu", "boundaryRectangle", "boundaryPolygon", "boundaryBrush", "exclusionBrush", "exclusionFill", "exclusionEraser", "singleView", "compareView", "fitView", "flipHorizontal", "flipVertical", "mosaicPreview", "mosaicDetectionRanges", "mosaicAppliedRanges", "exclusionDetectionRanges", "exclusionAppliedRanges"];
     // Use distinct Shift combinations; assignment fields consume these events.
     const shortcutLetters = shortcutKeys.map((_, index) => [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "ArrowLeft", "ArrowRight", "Home", "End"][index]);
     const shortcutBindings = Object.fromEntries(shortcutKeys.map((action, index) => [action, `Shift+${shortcutLetters[index]}`]));
@@ -2021,7 +2021,7 @@ async function assertToolRailLayout(page, position) {
   assert.equal(overlaps(boxes.rail, boxes.settings), true, "tool settings are integrated into the top editor toolbar");
   assert.equal(overlaps(boxes.rail, boxes.navigation), false, `${position} rail must not overlap image navigation`);
   assert.ok(boxes.rail.y <= boxes.settings.y, "toolbar is fixed at the editor top");
-  assert.deepEqual(boxes.mosaicTools, ["brushTool", "bucketTool", "mosaicAreaBucketTool", "mosaicEncloseTool", "mosaicEraserTool"], "mosaic tools keep brush, color fill, enclosed fill, enclosure, eraser order");
+  assert.deepEqual(boxes.mosaicTools, ["brushTool", "bucketTool", "mosaicAreaBucketTool", "mosaicEncloseTool"], "mosaic tools keep brush, color fill, enclosed fill and enclosure order");
   assert.deepEqual(boxes.exclusionTools, ["eraserTool", "excludeBucketTool", "excludeAreaBucketTool", "excludeEncloseTool", "excludeEraserTool"], "exclusion tools use the same brush and fill order");
   await page.locator("#boundaryTool").click();
   const menu = await page.locator("#boundaryModeMenu").evaluate((element) => {
@@ -2367,7 +2367,7 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
     assert.ok(layout.rendered.bottom <= layout.stage.height - layout.inset.bottom + epsilon, "fitButton keeps the rendered image inside the bottom inset");
   };
   const toolFor = {
-    brushTool: "brush", mosaicEraserTool: "mosaic_eraser", eraserTool: "eraser", excludeEraserTool: "exclude_eraser",
+    brushTool: "brush", eraserTool: "eraser", excludeEraserTool: "exclude_eraser",
     rectangleTool: "boundary", polygonTool: "polygon", boundaryBrushTool: "boundary_brush", bucketTool: "bucket", excludeBucketTool: "exclude_bucket",
   };
   const clickPredicates = {
@@ -2731,7 +2731,7 @@ async function runControlLedger(page, fixtureUrl, contracts, finishCancel, holdS
   await setupFixture();
 
   // Gallery/editor controls operate after a genuine gallery selection.
-  for (const id of ["brushTool", "bucketTool", "mosaicEraserTool", "eraserTool", "excludeBucketTool", "excludeEraserTool"]) await click(id);
+  for (const id of ["brushTool", "bucketTool", "eraserTool", "excludeBucketTool", "excludeEraserTool"]) await click(id);
   for (const id of ["rectangleTool", "polygonTool", "boundaryBrushTool"]) { await click("boundaryTool"); await click(id); }
   for (const id of ["singleViewButton", "compareViewButton", "singleViewButton", "fitButton", "mosaicPreviewButton"]) await click(id);
   await click("collapseGalleryButton"); await click("collapseGalleryButton");
@@ -4021,29 +4021,23 @@ async function main() {
       return { restored, undoWorked, redoWorked };
     });
     assert.deepEqual(restoredHistory, { restored: true, undoWorked: true, redoWorked: true }, "manual history survives changing away and back to an image");
-    const mosaicEraserHistory = await page.evaluate(async () => {
+    const brushHistory = await page.evaluate(async () => {
       const candidates = state.candidates; const candidateImages = state.candidateImages; const tool = state.tool;
       const automatic = document.createElement("canvas"); automatic.width = addCanvas.width; automatic.height = addCanvas.height; automatic.getContext("2d").fillRect(2, 2, 8, 8);
       state.candidates = [{ id: "automatic-range", role: "apply", enabled: true, labelToken: "penis", source: "target", refinement: null }]; state.candidateImages = new Map([["automatic-range", automatic]]);
-      const manual = document.createElement("canvas"); manual.width = manual.height = 64;
-      const exclusion = document.createElement("canvas"); exclusion.width = exclusion.height = 64;
-      const exclusionErase = document.createElement("canvas"); exclusionErase.width = exclusionErase.height = 64;
-      const from = { x: 16, y: 16 }; const to = { x: 48, y: 48 };
-      paintStrokeOnContexts(manual.getContext("2d"), exclusion.getContext("2d"), exclusionErase.getContext("2d"), from, to, "brush", 12);
-      const added = canvasHasPixels(manual.getContext("2d"), manual);
-      paintStrokeOnContexts(manual.getContext("2d"), exclusion.getContext("2d"), exclusionErase.getContext("2d"), from, to, "mosaic_eraser", 12);
-      const erased = manual.getContext("2d").getImageData(32, 32, 1, 1).data[3] === 0;
       const point = { x: Math.floor(addCanvas.width / 2), y: Math.floor(addCanvas.height / 2) };
       addCtx.clearRect(0, 0, addCanvas.width, addCanvas.height); resetHistoryToCurrentManualMask(); state.tool = "brush";
       beginManualStroke(point); appendManualStrokePoint({ x: point.x + 1, y: point.y + 1 }); completeManualStroke();
-      state.tool = "mosaic_eraser"; beginManualStroke(point); appendManualStrokePoint({ x: point.x + 1, y: point.y + 1 }); completeManualStroke();
+      const added = canvasHasPixels(addCtx, addCanvas);
       const historyTools = state.history.map((stroke) => stroke.tool);
-      await restoreSnapshot(1); const undo = state.historyIndex === 1 && canvasHasPixels(addCtx, addCanvas); await restoreSnapshot(2); const redo = state.historyIndex === 2;
+      await restoreSnapshot(0); const undo = state.historyIndex === 0 && !canvasHasPixels(addCtx, addCanvas);
+      await restoreSnapshot(1); const redo = state.historyIndex === 1 && canvasHasPixels(addCtx, addCanvas);
+      await restoreSnapshot(0);
       const automaticUnchanged = state.candidates[0].enabled && canvasHasPixels(automatic.getContext("2d"), automatic);
       state.candidates = candidates; state.candidateImages = candidateImages; state.tool = tool; resetHistoryToCurrentManualMask(); renderCandidates();
-      return { added, erased, undo, redo, automaticUnchanged, historyTools };
+      return { added, undo, redo, automaticUnchanged, historyTools };
     });
-    assert.deepEqual(mosaicEraserHistory, { added: true, erased: true, undo: true, redo: true, automaticUnchanged: true, historyTools: ["brush", "mosaic_eraser"] }, `mosaic eraser removes only manual mosaic strokes and participates in undo/redo: ${JSON.stringify(mosaicEraserHistory)}`);
+    assert.deepEqual(brushHistory, { added: true, undo: true, redo: true, automaticUnchanged: true, historyTools: ["brush"] }, `brush Undo and Redo preserve the automatic candidate: ${JSON.stringify(brushHistory)}`);
     const exclusionEraseRow = await page.evaluate(() => {
       exclusionEraseCtx.fillStyle = "#fff"; exclusionEraseCtx.fillRect(3, 3, 4, 4); state.manualExclusionEraseEnabled = true; refreshManualLayerPresence("exclusionErase"); renderCandidates();
       const row = document.querySelector(".candidate-row-manual-exclude-erase");
@@ -4975,10 +4969,10 @@ async function main() {
         if (enabled) state.projectHistory.delete(state.currentId);
         return enabled;
       });
-      const normalCursors = await page.evaluate(() => ["brush", "mosaic_eraser", "eraser", "exclude_eraser", "boundary", "polygon", "boundary_brush", "bucket", "exclude_bucket"].map((tool) => {
+      const normalCursors = await page.evaluate(() => ["brush", "eraser", "exclude_eraser", "boundary", "polygon", "boundary_brush", "bucket", "exclude_bucket"].map((tool) => {
         setTool(tool); return getComputedStyle(document.querySelector("#editorCanvas")).cursor;
       }));
-      assert.deepEqual(normalCursors, Array(9).fill("default"), `${width}x${height} ordinary editor tools never use crosshair, cell, or a hidden cursor`);
+      assert.deepEqual(normalCursors, Array(8).fill("default"), `${width}x${height} ordinary editor tools never use crosshair, cell, or a hidden cursor`);
       await page.mouse.move(geometry.x, geometry.y); await page.mouse.down({ button: "middle" });
       assert.equal(await page.locator("#editorCanvas").evaluate((node) => getComputedStyle(node).cursor), "grabbing", `${width}x${height} middle-button panning alone uses grabbing`);
       await page.mouse.up({ button: "middle" });
@@ -5046,7 +5040,7 @@ async function main() {
           window.__brushCursorPerf = { metrics, cursor, originalClearRect, begin, end, canvas };
         });
         const cursorMetrics = [];
-        for (const tool of ["#brushTool", "#mosaicEraserTool", "#eraserTool", "#excludeEraserTool"]) {
+        for (const tool of ["#brushTool", "#eraserTool", "#excludeEraserTool"]) {
           await page.locator(tool).click();
           await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           await page.evaluate(() => { window.__brushCursorPerf.metrics.latencies.length = 0; window.__brushCursorPerf.metrics.clears = 0; window.__brushCursorPerf.metrics.sides.clear(); window.__brushCursorPerf.metrics.recording = true; });
@@ -5157,7 +5151,6 @@ async function main() {
         });
         const toolPixels = [
           ["#brushTool", "add", (value) => value > 0],
-          ["#mosaicEraserTool", "add", (value) => value === 0],
           ["#eraserTool", "exclusion", (value) => value > 0],
           ["#excludeEraserTool", "exclusionErase", (value) => value > 0],
         ];

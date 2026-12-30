@@ -983,6 +983,7 @@ function strokePath(context, points, size, operation = "source-over", startIndex
 }
 
 function paintStrokeOnContexts(addContext, exclusionContext, exclusionEraseContext, from, to, tool, size) {
+  // Preserve erasures when replaying older manual history.
   if (tool === "mosaic_eraser") { strokeLine(addContext, from, to, size, "destination-out"); return; }
   if (tool === "exclude_eraser") { strokeLine(exclusionEraseContext, from, to, size); return; }
   if (tool === "eraser") {
@@ -1020,10 +1021,9 @@ const MANUAL_STROKE_ROLLBACK_TILE_SIZE = 256;
 function captureActiveStrokeRollback(roi, tool) {
   const stroke = state.activeStroke;
   if (!stroke || !hasDurableHistory()) return;
-  const contexts = tool === "mosaic_eraser" ? [addCtx]
-    : tool === "exclude_eraser" ? [exclusionEraseCtx]
-      : tool === "eraser" ? [exclusionCtx, exclusionEraseCtx]
-        : state.manualExclusionForced ? [addCtx] : [addCtx, exclusionCtx];
+  const contexts = tool === "exclude_eraser" ? [exclusionEraseCtx]
+    : tool === "eraser" ? [exclusionCtx, exclusionEraseCtx]
+      : state.manualExclusionForced ? [addCtx] : [addCtx, exclusionCtx];
   const tileSize = MANUAL_STROKE_ROLLBACK_TILE_SIZE;
   const firstLeft = Math.floor(roi.left / tileSize) * tileSize;
   const firstTop = Math.floor(roi.top / tileSize) * tileSize;
@@ -1053,7 +1053,7 @@ function markStrokeDirty(tool, roi) {
   const compositionRoi = state.maskDirty ? null : roi;
   if (roi && state.activeStroke) state.activeStroke.dirtyRoi = mergeMosaicPreviewRoi(state.activeStroke.dirtyRoi, roi);
   markMaskDirty();
-  if (tool === "brush" || tool === "mosaic_eraser") markDraftDirtyRoi("add", roi);
+  if (tool === "brush") markDraftDirtyRoi("add", roi);
   if (tool === "brush" && !state.manualExclusionForced) markDraftDirtyRoi("exclusion", roi);
   if (tool === "eraser") { markDraftDirtyRoi("exclusion", roi); markDraftDirtyRoi("exclusionErase", roi); }
   if (tool === "exclude_eraser") markDraftDirtyRoi("exclusionErase", roi);
@@ -1064,8 +1064,7 @@ function paintStrokePath(points, tool, size, startIndex = 0) {
   const roi = strokeDirtyRoi(points.slice(startIndex), size);
   if (!roi) return;
   captureActiveStrokeRollback(roi, tool);
-  if (tool === "mosaic_eraser") strokePath(addCtx, points, size, "destination-out", startIndex);
-  else if (tool === "exclude_eraser") strokePath(exclusionEraseCtx, points, size, "source-over", startIndex);
+  if (tool === "exclude_eraser") strokePath(exclusionEraseCtx, points, size, "source-over", startIndex);
   else if (tool === "eraser") { strokePath(exclusionCtx, points, size, "source-over", startIndex); strokePath(exclusionEraseCtx, points, size, "destination-out", startIndex); }
   else { strokePath(addCtx, points, size, "source-over", startIndex); if (!state.manualExclusionForced) strokePath(exclusionCtx, points, size, "destination-out", startIndex); }
   markStrokeDirty(tool, roi);
@@ -1085,7 +1084,6 @@ function fillAt(point, tool = state.tool) {
     enableManualLayerForTool(tool);
     applyFillSpans(spans, tool);
     if (tool === "bucket") refreshManualLayerPresence("add", ...(state.manualExclusionForced ? [] : ["exclusion"]));
-    else if (tool === "mosaic_eraser") refreshManualLayerPresence("add");
     else if (tool === "eraser" || tool === "exclude_bucket") refreshManualLayerPresence("exclusion", "exclusionErase");
     else if (tool === "exclude_eraser") refreshManualLayerPresence("exclusionErase");
     state.fillPending = false;
@@ -1139,7 +1137,7 @@ function drawStroke(from, to, tool, size = Number($("#brushSize").value)) {
 }
 
 function enableManualLayerForTool(tool) {
-  if (["brush", "mosaic_eraser", "bucket"].includes(tool) && !state.manualEnabled) state.manualEnabled = true;
+  if (["brush", "bucket"].includes(tool) && !state.manualEnabled) state.manualEnabled = true;
   if (["eraser", "exclude_bucket"].includes(tool) && !state.manualExclusionEnabled) state.manualExclusionEnabled = true;
   if (tool === "exclude_eraser" && !state.manualExclusionEraseEnabled) state.manualExclusionEraseEnabled = true;
 }
@@ -1187,7 +1185,7 @@ function cancelManualStroke() {
     state.draftDirty = stroke.draftDirty; state.draftLayerDirty = stroke.draftLayers; state.draftDirtyRois = stroke.draftRois;
     refreshManualLayerPresence("add", "exclusion", "exclusionErase"); invalidateMaskComposition();
   } else rebuildManualMaskFromHistory();
-  const inheritedManual = ["brush", "mosaic_eraser"].includes(stroke.tool) ? ["manual:apply", state.manualMaskPresent]
+  const inheritedManual = stroke.tool === "brush" ? ["manual:apply", state.manualMaskPresent]
     : (stroke.tool === "eraser" ? ["manual:exclude", state.manualExclusionPresent]
       : (stroke.tool === "exclude_eraser" ? ["manual:excludeErase", state.manualExclusionErasePresent] : null));
   if (inheritedManual && !inheritedManual[1]) setCandidateDisplayMode([inheritedManual[0]], "off");
@@ -1257,7 +1255,6 @@ function completeManualStroke() {
     state.manualMaskPresent = true;
     if (!state.manualExclusionForced) refreshManualLayerPresence("exclusion");
   }
-  else if (stroke.tool === "mosaic_eraser") refreshManualLayerPresence("add");
   else if (stroke.tool === "eraser" || stroke.tool === "exclude_bucket") refreshManualLayerPresence("exclusion", "exclusionErase");
   else if (stroke.tool === "exclude_eraser") refreshManualLayerPresence("exclusionErase");
   scheduleManualWorkspaceSave();

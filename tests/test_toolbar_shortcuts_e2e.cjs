@@ -26,9 +26,11 @@ beforeEach(async () => {
 afterEach(async () => { await context.close(); });
 after(async () => { await browser.close(); await closeServer(fixture.server); });
 
-const tools = [
-  ["mosaicBrush", "brush", "brushTool"], ["mosaicFill", "bucket", "bucketTool"], ["mosaicAreaBucket", "area_bucket", "mosaicAreaBucketTool"], ["mosaicEnclose", "area_enclose", "mosaicEncloseTool"], ["mosaicEraser", "mosaic_eraser", "mosaicEraserTool"],
+const mosaicTools = [
+  ["mosaicBrush", "brush", "brushTool"], ["mosaicFill", "bucket", "bucketTool"], ["mosaicAreaBucket", "area_bucket", "mosaicAreaBucketTool"], ["mosaicEnclose", "area_enclose", "mosaicEncloseTool"],
   ["boundaryRectangle", "boundary", "rectangleTool"], ["boundaryPolygon", "polygon", "polygonTool"], ["boundaryBrush", "boundary_brush", "boundaryBrushTool"],
+];
+const exclusionTools = [
   ["exclusionBrush", "eraser", "eraserTool"], ["exclusionFill", "exclude_bucket", "excludeBucketTool"], ["exclusionAreaBucket", "exclude_area_bucket", "excludeAreaBucketTool"], ["exclusionEnclose", "exclude_area_enclose", "excludeEncloseTool"], ["exclusionEraser", "exclude_eraser", "excludeEraserTool"],
 ];
 const keyFor = (action) => defaults.shortcuts.bindings[action].replace(/^Ctrl\+/, "Control+");
@@ -45,24 +47,24 @@ async function closeSettings() {
 }
 
 test("toolbar shortcuts select every drawing mode and cycle each group in visible order", { timeout: 60000 }, async () => {
-  for (const entry of tools) {
+  for (const entry of [...mosaicTools, ...exclusionTools]) {
     if (defaults.shortcuts.bindings[entry[0]]) await pressTool(...entry);
     else { await page.locator(`#${entry[2]}`).click(); assert.equal(await page.evaluate(() => state.tool), entry[1]); }
   }
-  for (const entry of [...tools.slice(0, 8), tools[0]]) {
+  for (const entry of [...mosaicTools, mosaicTools[0]]) {
     await pressTool("cycleMosaicTool", entry[1], entry[2]);
   }
-  for (const entry of [...tools.slice(8), tools[8]]) {
+  for (const entry of [...exclusionTools, exclusionTools[0]]) {
     await pressTool("cycleExclusionTool", entry[1], entry[2]);
   }
   // Both cross-group directions always start at the first brush.
-  await pressTool("mosaicEraser", "mosaic_eraser", "mosaicEraserTool");
+  await pressTool("mosaicFill", "bucket", "bucketTool");
   await pressTool("cycleExclusionTool", "eraser", "eraserTool");
   await pressTool("exclusionEraser", "exclude_eraser", "excludeEraserTool");
   await pressTool("cycleMosaicTool", "brush", "brushTool");
   await page.locator("#excludeEraserTool").click(); await page.keyboard.press("Q");
   assert.equal(await page.evaluate(() => state.tool), "brush", "Q follows a mouse-selected exclusion tool");
-  await page.locator("#mosaicEraserTool").click(); await page.keyboard.press("W");
+  await page.locator("#mosaicEncloseTool").click(); await page.keyboard.press("W");
   assert.equal(await page.evaluate(() => state.tool), "eraser", "W follows a mouse-selected mosaic tool");
   await page.locator("#editorCanvas").focus(); await page.keyboard.press("B");
   await page.keyboard.press("T");
@@ -150,7 +152,7 @@ test("toolbar shortcuts obey per-action global focus modal busy and disabled con
 
 test("shortcut switches align after key inputs and preserve remapped disabled bindings after reload", { timeout: 60000 }, async () => {
   await page.locator("#settingsButton").click(); await page.locator("#settingsTabShortcuts").click();
-  assert.equal(await page.locator("[data-shortcut-action]").count(), 38);
+  assert.equal(await page.locator("[data-shortcut-action]").count(), Object.keys(defaults.shortcuts.bindings).length);
   const layout = await page.locator("#shortcutBindings > .form-row").evaluateAll((rows) => rows.map((row) => {
     const input = row.querySelector("[data-shortcut-action]"); const toggle = row.querySelector(".shortcut-switch");
     return { right: input.getBoundingClientRect().right, switchLeft: toggle.getBoundingClientRect().left, switchRight: toggle.getBoundingClientRect().right, border: getComputedStyle(row).borderBottomWidth, background: getComputedStyle(row).backgroundColor, role: toggle.querySelector("input").getAttribute("role") };
