@@ -272,7 +272,7 @@ class NumberedOverwriteBatchTests(unittest.TestCase):
         image_id = self.state.order[0]
         owner = self.state.images[image_id]
         alias = replace(owner, image_id=uuid.uuid4().hex)
-        catalog, _source, _stored = self.state.workspace_store.create_projectless_native_workspace(self.fixture.source, [alias])
+        catalog, _source, _stored = self.state.workspace_store.create_native_workspace(self.fixture.source, [alias])
         self.state.workspace_store.set_image_edited_filename(alias.image_id, "alias.png")
         self.state.set_image_transform(image_id, {"flipH": True, "flipV": False})
         entries = self.render(list(reversed(self.state.order)))

@@ -892,8 +892,11 @@ class MosaicHandler(BaseHTTPRequestHandler):
                                                             "cancelled": bool(payload.get("cancelled", False)),
                                                         }))
             elif path == "/api/folder":
+                name = payload.get("newProjectName")
+                if "newProjectName" in payload and (not isinstance(name, str) or not name.strip()):
+                    raise ClientError("プロジェクト名を確認してください。", "project_name_invalid")
                 _result, snapshot = self._catalog_transition_snapshot(
-                    lambda: STATE.set_root(str(payload.get("path", "")), expected_project_id=expected_project_id,
+                    lambda: STATE.set_root(str(payload.get("path", "")), new_project_name=name, expected_project_id=expected_project_id,
                                            expected_catalog_generation=expected_catalog_generation)
                 )
                 with STATE.lock:

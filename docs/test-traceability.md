@@ -429,6 +429,8 @@ WS-011.1・WS-011.2 は、別フォルダー読込で無名作業へ切り替え
 
 WS-084.1 の `projects/test_first_import_project_prompt_e2e.cjs` は既存プロジェクトと同じパスを指定し、「プロジェクトを作成せず開く」または「現在のプロジェクトに追加」で確認や作成提案が繰り返されず、指定した作業先の画像一覧に反映されることを確認する。`http/test_project_http_endpoints.py` は同じフォルダーを一時作業と別プロジェクトで読み込んだ後、元のプロジェクトを開き直して画像と確認済み状態を照合する。フォルダー選択画面からの追加では追加ボタンを一つだけ表示する。
 
+WS-086.1 の `projects/test_first_import_project_prompt_e2e.cjs` は「別プロジェクトとして作成」で末尾のフォルダー名が入力され、キャンセルと重複名エラーで現在の作業が残ることを確認する。別名で再試行するとフォルダーと名前を一緒に送信し、読み込んだ画像・現在の作業名・管理一覧の新旧両プロジェクトを確認できる。`http/test_project_http_endpoints.py` は名前の不備や読込失敗で一覧を変えず、成功後に新旧の作業を独立して開き直せることを実HTTPで検証する。
+
 WS-084.1 の `workspace/test_project_manager_details_e2e.cjs` は Chromium の専用ファイルシステムと IndexedDB で、同じフォルダーの確認に現在も登録のあるプロジェクトだけが表示されることを検証する。最後の登録が外れた別プロジェクトの記録がブラウザーに残っていても確認は出ず、現在のプロジェクトの別名で記録されたフォルダーには既存の登録IDで画像を追加する。
 
 WS-036.4 は `LiveProjectHistoryBrowserTests.test_source_delete_navigation_restores_editor_and_candidate_controls` と `test_list_removal_navigation_restores_editor_and_candidate_controls` で確認します。実HTTP・SQLite・Chromiumで削除応答を保留して処理中の無効化を観測し、絞り込み後の次画像・末尾の前画像へ移動した後のツール、検出候補・手描き3層、一括ボタンの再有効化と実操作を確認します。確認済み画像は移動先から除外し、絞り込み対象がなくなると編集不可へ戻します。終了時に候補欄を一度再生成し、全画面の状態更新ごとの再生成は追加しません。

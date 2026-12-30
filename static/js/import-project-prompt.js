@@ -39,10 +39,11 @@ function completeProjectImportSuggestion(token, name = "", succeeded = true) {
 }
 
 function renderProjectNameDialogMode() {
-  const importing = projectNameMode === "import";
-  const keys = importing
+  const keys = projectNameMode === "import"
     ? ["project.importCreateTitle", "project.importDoNotCreate", "project.importCreate"]
-    : ["project.name", "dialog.cancel", "dialog.save"];
+    : projectNameMode === "separate"
+      ? ["project.sameSourceSeparate", "dialog.cancel", "project.importCreate"]
+      : ["project.name", "dialog.cancel", "dialog.save"];
   ["#projectNameTitle", "#projectNameCancel", "#projectNameConfirm"].forEach((selector, index) => {
     const element = $(selector);
     element.dataset.i18n = keys[index]; element.textContent = t(keys[index]);

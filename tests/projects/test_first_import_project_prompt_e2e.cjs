@@ -102,6 +102,79 @@ test("same-folder path opens without another prompt and keeps the current worksp
   });
 });
 
+test("same-folder separate creation keeps work on cancel and duplicate then lists the named project", async () => {
+  await harness(async ({ page, state: server, add }) => {
+    add("original.png");
+    const current = { id: server.workspaceId, name: "Current", status: "working", imageCount: 1 };
+    const existing = { id: "existing", name: "Selected", status: "working", imageCount: 3 };
+    server.project = current;
+    const projects = [current, existing];
+    const imports = [];
+    const posts = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (request.method() === "POST" && /^\/api\/(projects?|folder)(\/|$)/.test(url.pathname)) posts.push(url.pathname);
+    });
+    await page.route("**/api/project/source-check", route => route.fulfill({ json: { projects: [existing] } }));
+    await page.route("**/api/projects?*", route => route.fulfill({ json: { projects } }));
+    await page.route("**/api/folder", route => {
+      const body = route.request().postDataJSON();
+      imports.push(body);
+      if (projects.some(project => project.name === body.newProjectName)) {
+        return route.fulfill({ status: 400, json: { error_code: "project_name_duplicate" } });
+      }
+      const project = { id: "separate", name: body.newProjectName, status: "working", imageCount: 1 };
+      projects.push(project);
+      return route.fulfill({ json: { project, workspaceId: project.id, root: body.path, catalogGeneration: 2,
+        sources: [], images: [{ id: "separate-image", relativePath: "new.png", width: 2, height: 2, sourceKind: "native" }] } });
+    });
+    await page.reload();
+    await page.evaluate(() => appStartup);
+    const path = "G:\\Pictures\\Selected\\";
+    const input = page.locator("#projectNameInput");
+    const openSeparate = async () => {
+      await page.locator("#pickFolder").click();
+      await page.locator("#folderPath").fill(path);
+      await page.locator("#loadFolderButton").click();
+      await page.locator("#sameSourceSeparate").click();
+      await page.locator("#projectNameDialog").waitFor();
+      assert.equal(await input.inputValue(), "Selected");
+    };
+    const unchanged = async () => {
+      assert.equal(await page.evaluate(() => state.project.id), current.id);
+      assert.equal(await page.locator('.gallery-item[data-id="imported-0"]').isVisible(), true);
+    };
+    await openSeparate();
+    await page.locator("#projectNameCancel").click();
+    await noPrompt(page);
+    await unchanged();
+    assert.deepEqual(posts, ["/api/project/source-check"]);
+    await openSeparate();
+    await page.locator("#projectNameConfirm").click();
+    await page.locator("#errorDialog").waitFor();
+    assert.match(await page.locator("#errorDialog").textContent(), /同じ名前/);
+    await page.locator("#errorDialogClose").click();
+    await unchanged();
+    assert.equal(await input.inputValue(), "Selected");
+    await input.fill("Another album");
+    await page.locator("#projectNameConfirm").click();
+    await page.locator('.gallery-item[data-id="separate-image"]').waitFor();
+    await noPrompt(page);
+    assert.deepEqual(posts, ["/api/project/source-check", "/api/project/source-check", "/api/folder", "/api/folder"]);
+    assert.deepEqual(imports.map(body => [body.path, body.newProjectName, body.expectedProjectId]),
+      [[path, "Selected", current.id], [path, "Another album", current.id]]);
+    assert.deepEqual(await page.evaluate(() => state.images.map(image => image.relativePath)), ["new.png"]);
+    await page.locator("#projectButton").click();
+    assert.match(await page.locator("#projectCurrent").textContent(), /Another album/);
+    await page.locator("#projectOpenList").click();
+    const rows = page.locator("#projectListBody tr[data-project-id]");
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 3);
+    assert.match(await page.locator('tr[data-project-id="separate"]').textContent(), /Another album/);
+    assert.match(await page.locator('tr[data-project-id="existing"]').textContent(), /Selected/);
+  });
+});
+
 test("first path import offers project creation and preserves the imported workspace through retry and reload", { timeout: 60000 }, async () => {
   await harness(async ({ page, state }) => {
     await loadPath(page);

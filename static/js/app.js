@@ -360,8 +360,8 @@ function showNativeRelinkDialog() {
   nativeRelinkSourceId = state.missingNativeSources[0].id;
   renderNativeRelinkDialog(); showModalFromInvoker($("#nativeRelinkDialog"), $("#projectSourceRelink")); focusElement($("#nativeRelinkPath"));
 }
-function openProjectNameDialog(mode) {
-  projectNameMode = mode; $("#projectNameInput").value = mode === "import" ? importProjectSuggestion.name : mode === "name" ? (state.project?.name || "") : "";
+function openProjectNameDialog(mode, initialName = "") {
+  projectNameMode = mode; $("#projectNameInput").value = mode === "import" ? importProjectSuggestion.name : mode === "name" ? (state.project?.name || "") : initialName;
   renderProjectNameDialogMode();
   $("#projectNameInput").disabled = false;
   $("#projectNameCancel").disabled = false;
@@ -945,6 +945,12 @@ function bindEvents() {
     if (projectNameMode === "import" && !currentImportProjectSuggestion()) { $("#projectNameDialog").close(); return; }
     if (!beginProjectOperation()) return; try {
     const name = $("#projectNameInput").value.trim(); const mode = projectNameMode;
+    if (mode === "separate") {
+      if (!name) throw codedError("project_name_invalid");
+      const loaded = await loadFolder({ path: sameSourcePath, newProjectName: name, skipSameSourceWarning: true, allowDuringCatalogTransition: true });
+      if (loaded) $("#projectNameDialog").close();
+      return;
+    }
     const projectlessSave = (mode === "name" || mode === "import") && !state.project?.id;
     if (mode === "new" || projectlessSave) { await flushAllImageMutations(); await flushAllWorkspaceMutations(); }
     const projectId = projectlessSave ? state.workspaceId : "";
@@ -994,26 +1000,23 @@ function bindEvents() {
     void loadFolder({ skipSameSourceWarning: true, path: sameSourcePath });
   });
   $("#sameSourceSeparate").addEventListener("click", () => { void (async () => {
+    if (!sameSourceDirectoryHandle) {
+      $("#sameSourceDialog").close();
+      openProjectNameDialog("separate", sameSourcePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop());
+      return;
+    }
     if (!beginProjectOperation()) return;
     sameSourceBusy = true;
     $("#sameSourceDialog").querySelectorAll("button").forEach((button) => { button.disabled = true; });
     try {
       const handle = sameSourceDirectoryHandle;
       const current = sameSourceCurrentSource;
-      if (handle) {
-        const projectId = sameSourceDirectoryProjectId;
-        $("#sameSourceDialog").close();
-        await flushAllImageMutations();
-        await flushAllWorkspaceMutations();
-        await importProjectDirectoryHandle(handle, projectId, current?.sourceId, "add", current?.rememberedSourceId);
-        await showSourceMismatches();
-        return;
-      }
+      const projectId = sameSourceDirectoryProjectId;
+      $("#sameSourceDialog").close();
       await flushAllImageMutations();
       await flushAllWorkspaceMutations();
-      const data = await catalogApi("/api/projects", {}, { method: "POST" });
-      state.project = data.project; state.projectReadOnly = false; $("#sameSourceDialog").close(); renderProjectCurrent();
-      await loadFolder({ skipSameSourceWarning: true, path: sameSourcePath, allowDuringCatalogTransition: true });
+      await importProjectDirectoryHandle(handle, projectId, current?.sourceId, "add", current?.rememberedSourceId);
+      await showSourceMismatches();
     } catch (error) { showUserError(error); }
     finally {
       sameSourceBusy = false;

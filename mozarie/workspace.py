@@ -569,8 +569,8 @@ class WorkspaceStore:
             exists = db.execute("SELECT 1 FROM catalogs WHERE catalog_id=? AND name IS NULL", (catalog_id,)).fetchone()
         return catalog_id if exists is not None else None
 
-    def create_projectless_native_workspace(self, root: Path, records: list[Any]) -> tuple[str, str, dict[str, dict[str, Any]]]:
-        """Create and reconcile a fresh unnamed native folder in one transaction."""
+    def create_native_workspace(self, root: Path, records: list[Any], *, name: str | None = None) -> tuple[str, str, dict[str, dict[str, Any]]]:
+        """Create a fresh workspace and its first native folder in one transaction."""
         catalog_id = uuid.uuid4().hex
         now = time.time_ns()
         identity = native_source_identity(root)
@@ -578,8 +578,7 @@ class WorkspaceStore:
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                db.execute("INSERT INTO catalogs(catalog_id,name,status,source_root,created_at,updated_at) VALUES(?,?,?,?,?,?)",
-                           (catalog_id, None, "working", str(root.resolve()), now, now))
+                self._insert_catalog(db, catalog_id, name, str(root.resolve()), now)
                 source_id = self._ensure_project_source_db(db, catalog_id, "native-folder", root.name or str(root), identity)
                 for record in records:
                     image_id = str(getattr(record, "image_id", "")) or uuid.uuid4().hex
@@ -990,17 +989,21 @@ class WorkspaceStore:
                     }
         return result
 
-    def create_project(self, name: str | None = None, source_root: str | None = None) -> dict[str, Any]:
+    @staticmethod
+    def _insert_catalog(db: sqlite3.Connection, catalog_id: str, name: str | None, source_root: str | None, now: int) -> None:
         clean_name = name.strip() if isinstance(name, str) else ""
         if name is not None and not clean_name:
             raise ValueError("project name is required")
+        try:
+            db.execute("INSERT INTO catalogs(catalog_id,name,status,source_root,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+                       (catalog_id, clean_name or None, "working", source_root, now, now))
+        except sqlite3.IntegrityError as exc:
+            raise ProjectNameAlreadyExistsError("project name already exists") from exc
+
+    def create_project(self, name: str | None = None, source_root: str | None = None) -> dict[str, Any]:
         now = time.time_ns(); catalog_id = uuid.uuid4().hex
         with self._lock, self._connect() as db:
-            try:
-                db.execute("INSERT INTO catalogs(catalog_id,name,status,source_root,created_at,updated_at) VALUES(?,?,?,?,?,?)",
-                           (catalog_id, clean_name or None, "working", source_root, now, now))
-            except sqlite3.IntegrityError as exc:
-                raise ProjectNameAlreadyExistsError("project name already exists") from exc
+            self._insert_catalog(db, catalog_id, name, source_root, now)
         return self.project(catalog_id) or {}
 
     def promote_projectless(

@@ -1167,7 +1167,7 @@ function updateProgress(job) {
   updateActionButtons();
 }
 
-async function loadFolder({ skipSameSourceWarning = false, path: suppliedPath = null, allowDuringCatalogTransition = false } = {}) {
+async function loadFolder({ skipSameSourceWarning = false, path: suppliedPath = null, allowDuringCatalogTransition = false, newProjectName } = {}) {
   if (isBusy() || state.importing || (state.catalogTransition && !allowDuringCatalogTransition)) {
     setStatusKey("status.importUnavailable");
     return;
@@ -1186,9 +1186,9 @@ async function loadFolder({ skipSameSourceWarning = false, path: suppliedPath = 
       setStatusKey("status.loadingImages", {}, "running");
       await flushAllImageMutations();
       await flushAllWorkspaceMutations();
-      const data = await catalogApi("/api/folder", { path }, { method: "POST", signal, resyncOnFailure: false });
+      const data = await catalogApi("/api/folder", { path, newProjectName }, { method: "POST", signal, resyncOnFailure: false });
       if (!isCurrentCatalogEpoch(epoch)) return;
-      resetCatalog(data.images || [], data.root || path, { preserveSourceAccess: true });
+      resetCatalog(data.images || [], data.root || path, { preserveSourceAccess: !newProjectName });
       importedRoot = data.root || path;
       importSucceeded = true;
       applyProjectSnapshot(data);
@@ -1203,4 +1203,5 @@ async function loadFolder({ skipSameSourceWarning = false, path: suppliedPath = 
     if (Array.isArray(error?.params?.failures)) showImportFailures(error.params.failures, 0, $("loadFolderButton"));
     else showUserError(error);
   }
+  return importSucceeded;
 }

@@ -199,6 +199,63 @@ class ProjectHttpCoverageTests(unittest.TestCase):
         reopened = post("/api/project/open", projectId=original)
         self.assertEqual([(item["id"], item["reviewed"]) for item in reopened["images"]], [(image, True)])
 
+    def test_new_named_folder_project_is_independent_and_reopens_after_failures(self) -> None:
+        def post(route, **payload):
+            status, _, body = self.request("POST", route, payload, authorized=True)
+            self.assertEqual(status, 200, body)
+            return json.loads(body)
+
+        def projects():
+            status, _, body = self.request("GET", "/api/projects")
+            self.assertEqual(status, 200, body)
+            return {p["name"]: p["id"] for p in json.loads(body)["projects"]}
+
+        original, image = self.create_and_load("Original")
+        post(f"/api/workspace/image/{image}", reviewed=True)
+        other = self.root / "other"
+        other.mkdir()
+        with Image.new("RGB", (3, 4), "blue") as extra:
+            extra.save(other / "extra.png")
+        current = post("/api/folder", path=str(other))
+        folder = str(self.source_dir)
+        empty = self.root / "empty"
+        empty.mkdir()
+        # Simulate a corrupt saved order encountered during the live switch,
+        # after the new project's creation transaction has already committed.
+        with self.state.workspace_store._connect() as db:
+            db.execute("""CREATE TRIGGER break_new_order AFTER INSERT ON catalogs WHEN NEW.name='Broken'
+                BEGIN INSERT INTO meta(key,value) VALUES('catalog_order:' || NEW.catalog_id, 'invalid'); END""")
+        status, _, body = self.request("POST", "/api/folder", {"path": folder, "newProjectName": "Broken"}, authorized=True)
+        self.assertEqual(status, 500, body)
+        self.assertEqual(projects(), {"Original": original})
+        for path, name, error in [(folder, "Original", "project_name_duplicate"),
+                                  (folder, " ", "project_name_invalid"), (folder, None, "project_name_invalid"),
+                                  (str(empty), "Separate", "image_read_failed")]:
+            status, _, body = self.request("POST", "/api/folder", {"path": path, "newProjectName": name}, authorized=True)
+            self.assertEqual((status, json.loads(body).get("error_code")), (400, error), body)
+            status, _, body = self.request("GET", "/api/images")
+            self.assertEqual(status, 200, body)
+            live = json.loads(body)
+            for field in ("catalogGeneration", "workspaceId", "images"):
+                self.assertEqual(live[field], current[field])
+            self.assertEqual(projects(), {"Original": original})
+
+        created = post("/api/folder", path=folder, newProjectName=" Separate ")
+        new_id = created["project"]["id"]
+        self.assertNotEqual(new_id, original)
+        self.assertEqual(created["workspaceId"], new_id)
+        self.assertEqual(created["catalogGeneration"], current["catalogGeneration"] + 1)
+        self.assertEqual(projects(), {"Original": original, "Separate": new_id})
+        fresh, = created["images"]
+        self.assertEqual((fresh["relativePath"], fresh["reviewed"]), ("source.png", False))
+        self.assertNotEqual(fresh["id"], image)
+        reopened = post("/api/project/open", projectId=original)
+        self.assertEqual({r["id"]: r["reviewed"] for r in reopened["images"]},
+                         {r["id"]: r["reviewed"] for r in current["images"]})
+        self.assertTrue(next(r for r in reopened["images"] if r["id"] == image)["reviewed"])
+        reopened = post("/api/project/open", projectId=new_id)
+        self.assertEqual([(r["id"], r["reviewed"]) for r in reopened["images"]], [(fresh["id"], False)])
+
     def test_project_lifecycle_and_source_lookup_routes(self) -> None:
         first_id, image_id = self.create_and_load("First")
 

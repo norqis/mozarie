@@ -1399,9 +1399,11 @@
       "sourceIds": [
         "WS-086"
       ],
-      "observation": "既存PJを変更せず、別PJとして作業できる",
+      "observation": "同じフォルダーから別PJを作成する際はフォルダー名を初期値とし、キャンセル・重複名・読込失敗では元の作業を維持する。別名で再試行すると既存PJを変更せず、確定した名前で一覧に表示される別PJとして作業・再開できる",
       "status": "automated",
       "testIds": [
+        "node:tests/projects/test_first_import_project_prompt_e2e.cjs::same-folder separate creation keeps work on cancel and duplicate then lists the named project",
+        "python:tests.http.test_project_http_endpoints.ProjectHttpCoverageTests.test_new_named_folder_project_is_independent_and_reopens_after_failures",
         "node:tests/test_project_ui_runtime.cjs::same-source warning offers open separate and cancel without changing work until chosen"
       ]
     },

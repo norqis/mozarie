@@ -23,7 +23,7 @@ class CandidateExpandTests(unittest.TestCase):
             "relative_path": "one.png", "size_bytes": 1, "mtime_ns": 1,
             "width": 5, "height": 5,
         })()
-        _catalog_id, _source_id, images = store.create_projectless_native_workspace(root, [record])
+        _catalog_id, _source_id, images = store.create_native_workspace(root, [record])
         return str(images["one.png"]["image_id"])
 
     @staticmethod
