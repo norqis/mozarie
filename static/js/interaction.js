@@ -1379,8 +1379,11 @@ function handleNavigationKeydown(event) {
   if (!result) return false;
   const action = typeof result === "string" ? result : result.action;
   event.preventDefault();
-  if (TOOLBAR_SHORTCUT_BUTTONS[action] || TOOLBAR_SHORTCUT_CYCLES[action]) toolbarShortcutButton(action)?.click();
-  else if (action === "toggleOverview") setViewMode(state.viewMode === "overview" ? "edit" : "overview");
+  if (TOOLBAR_SHORTCUT_BUTTONS[action] || TOOLBAR_SHORTCUT_CYCLES[action]) {
+    const button = toolbarShortcutButton(action);
+    button.click();
+    if (TOOLBAR_SHORTCUT_CYCLES[action] && $("#boundaryModeMenu").contains(button)) setBoundaryModeMenuOpen(true);
+  } else if (action === "toggleOverview") setViewMode(state.viewMode === "overview" ? "edit" : "overview");
   else if (action === "renameImage") openRenameImageDialog(result.imageId);
   else if (action === "previous") moveCurrentBy(-1);
   else if (action === "next") moveCurrentBy(1);

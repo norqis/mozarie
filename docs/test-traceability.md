@@ -223,7 +223,7 @@ node --test tests/test_verification_contracts.cjs
 
 | 利用者が確認する挙動 | 自動テスト |
 | --- | --- |
-| 全描画ツールの個別キー、Q/Wの左右順・グループ移動・長押し抑止、塗りつぶしポップアップ後のフォーカス | `tests/test_toolbar_shortcuts_e2e.cjs` の `toolbar shortcuts select every drawing mode and cycle each group in visible order` |
+| SD-076.1 全描画ツールの個別キー、Q/Wの左右順・グループ移動・長押し抑止、キャンバスのフォーカス維持。巡回時は境界3種類の選択表示とモザイク・除外の色許容パネルを各ボタンの下で確認し、別ツールへの移動やQからWへの切替で閉じることを検証 | `tests/test_toolbar_shortcuts_e2e.cjs` の `toolbar shortcuts select every drawing mode and cycle each group in visible order` |
 | 1/2枚表示・全体表示・反転・モザイク表示・Undo/Redo | 同ファイルの `toolbar view fit flip preview and history shortcuts perform their visible actions` |
 | 操作別と全体のOFF、入力中・ダイアログ・処理中・閲覧専用・無効ボタン・画像切替・描画中の抑止 | 同ファイルの `toolbar shortcuts obey per-action global focus modal busy and disabled controls` |
 | 全体スイッチのOFFを保存・再読込するとQがツールを切り替えず、ONで再保存すると切り替わる | 同ファイルの `saved global shortcut switch disables and restores real tool keys after reload` |
