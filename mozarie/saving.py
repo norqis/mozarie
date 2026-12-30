@@ -1008,6 +1008,7 @@ class SavingMixin:
                         candidate_dirs = [self.cache_dir / image_id]
                         self.images.pop(image_id, None)
                         self.order = [current_id for current_id in self.order if current_id != image_id]
+                        self._refresh_sources_after_removal()
                         self.candidate_revisions.pop(image_id, None)
                         self.candidates.pop(image_id, None)
                         self.projectless_manual_drafts.pop(image_id, None)

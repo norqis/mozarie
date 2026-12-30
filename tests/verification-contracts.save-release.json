@@ -150,6 +150,8 @@
         "python:tests.gallery.test_catalog_order_and_numbering.CatalogOrderAndSaveTests.test_numbered_output_extension_matches_the_selected_format",
         "python:tests.gallery.test_catalog_order_and_numbering.CatalogOrderAndSaveTests.test_numbered_copy_respects_format_and_metadata_settings",
         "python:tests.gallery.test_catalog_order_and_numbering.CatalogOrderAndSaveTests.test_live_reorder_and_numbering_copy_and_overwrite_use_the_applied_order",
+        "python:tests.gallery.test_catalog_order_and_numbering.CatalogOrderAndSaveTests.test_uploaded_files_append_and_restore_added_order_for_numbering",
+        "node:tests/gallery/test_catalog_reorder_e2e.cjs::gallery sorts by edited numeric filename or addition order without losing filters and selection",
         "python:tests.gallery.test_catalog_order_and_numbering.CatalogOrderAndSaveTests.test_browser_overwrite_restarts_numbering_per_actual_parent",
         "node:tests/gallery/test_catalog_reorder_e2e.cjs::overview scrolling, native drag suppression, reorder drafts and numbering controls",
         "python:tests.saving.test_numbered_overwrite_batches.NumberedOverwriteBatchTests.test_two_cycle_with_unchanged_third_and_three_cycle_keep_identity_and_pixels",

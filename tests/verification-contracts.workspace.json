@@ -62,7 +62,7 @@
       "observation": "同じフォルダーの再読込では画像ID・手描き・履歴が保持され、再編集と再起動後の復元が成功する。",
       "status": "automated",
       "testIds": [
-        "python:tests.test_unnamed_folder_reload.UnnamedFolderReloadTests.test_same_folder_reload_keeps_history_manual_edits_and_allows_switch",
+        "python:tests.test_unnamed_folder_reload.UnnamedFolderReloadTests.test_same_folder_reload_and_second_folder_append_keep_manual_edits_and_history",
         "python:tests.test_server.MozarieTests.test_workspace_restores_flags_masks_and_manual_edits_after_restart"
       ]
     },
@@ -71,10 +71,10 @@
       "sourceIds": [
         "WS-142"
       ],
-      "observation": "別フォルダーへの切替後も手描きが保存される。",
+      "observation": "別フォルダー追加後も両フォルダーの手描きと履歴を保存し、再起動後の再読込で復元する。",
       "status": "automated",
       "testIds": [
-        "python:tests.test_unnamed_folder_reload.UnnamedFolderReloadTests.test_same_folder_reload_keeps_history_manual_edits_and_allows_switch",
+        "python:tests.test_unnamed_folder_reload.UnnamedFolderReloadTests.test_same_folder_reload_and_second_folder_append_keep_manual_edits_and_history",
         "python:tests.test_server.MozarieTests.test_workspace_restores_flags_masks_and_manual_edits_after_restart"
       ]
     },
@@ -285,6 +285,8 @@
         "node:tests/test_import_picker_e2e.cjs::import picker browser coverage",
         "python:tests.gallery.test_catalog_order_and_numbering.CatalogOrderAndSaveTests.test_reorder_persists_across_project_reopen_and_rejects_stale_membership",
         "python:tests.gallery.test_catalog_order_and_numbering.CatalogOrderAndSaveTests.test_removed_images_preserve_remaining_order_and_new_imports_append_in_arrival_order",
+        "python:tests.gallery.test_catalog_order_and_numbering.CatalogOrderAndSaveTests.test_native_additions_append_and_added_sort_survives_reopen_and_removal",
+        "node:tests/gallery/test_catalog_reorder_e2e.cjs::gallery sorts by edited numeric filename or addition order without losing filters and selection",
         "node:tests/gallery/test_catalog_reorder_e2e.cjs::overview scrolling, native drag suppression, reorder drafts and numbering controls"
       ]
     },
@@ -355,9 +357,10 @@
       "sourceIds": [
         "WS-014"
       ],
-      "observation": "Bの読み込みは破棄されず完了し、画面はBだけの無名作業へ切り替わる。",
+      "observation": "Bの読み込みが完了すると、AのプロジェクトにBを追加して両方の画像を保持する。",
       "status": "automated",
       "testIds": [
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_adding_other_folder_preserves_project_sources_edits_and_restart",
         "node:tests/test_import_picker_e2e.cjs::import picker browser coverage"
       ]
     },
@@ -1374,6 +1377,7 @@
       "observation": "既存PJを示す警告と、既存PJを開く・別に作成の選択肢を表示する",
       "status": "automated",
       "testIds": [
+        "node:tests/workspace/test_project_manager_details_e2e.cjs::same-folder warning ignores detached browser sources and resolves active aliases",
         "node:tests/test_project_ui_runtime.cjs::same-source warning offers open separate and cancel without changing work until chosen"
       ]
     },
@@ -1538,9 +1542,14 @@
       "sourceIds": [
         "WS-096"
       ],
-      "observation": "元フォルダーにファイルがあっても削除済みのPJ画像を復活させない",
+      "observation": "削除済みのPJ画像を再開時に復活させず、最後の登録画像を外した取込元だけを解除する。非表示や未接続の画像は登録数に含める。",
       "status": "automated",
       "testIds": [
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_last_registered_image_unlinks_only_its_folder_and_allows_reimport",
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_removing_last_visible_image_keeps_unopened_unnamed_folder_edits",
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_upgrade_unlinks_legacy_empty_folder_without_losing_registered_images",
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_source_delete_and_copy_delete_unlink_last_registered_image",
+        "python:tests.workspace.test_project_details.ProjectDetailsTests.test_details_keep_browser_directory_identity_until_last_image_is_removed",
         "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_removed_project_image_does_not_revive_when_source_still_exists"
       ]
     },
@@ -1563,8 +1572,8 @@
       "observation": "画像データを消してPJを閉じる。",
       "status": "automated",
       "testIds": [
-        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_clear_project_images_closes_live_project_but_keeps_empty_project_and_sources",
-        "python:tests.workspace.test_boundary_catalog_concurrency.BoundaryCatalogConcurrencyTests.test_clear_replace_and_delete_project_finish_during_boundary_preparation",
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_clear_project_images_closes_live_project_and_unlinks_empty_sources",
+        "python:tests.workspace.test_boundary_catalog_concurrency.BoundaryCatalogConcurrencyTests.test_clear_append_and_delete_project_finish_during_boundary_preparation",
         "python:tests.test_project_native_relink_http.ProjectNativeRelinkHttpTests.test_relink_publish_failure_restores_durable_source_and_retries"
       ]
     },
@@ -1573,10 +1582,10 @@
       "sourceIds": [
         "WS-098"
       ],
-      "observation": "PJ自体は空で残り、元ファイルは残る",
+      "observation": "PJ自体は空で残り、取込元の登録を解除して元ファイルは残す",
       "status": "automated",
       "testIds": [
-        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_clear_project_images_closes_live_project_but_keeps_empty_project_and_sources"
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_clear_project_images_closes_live_project_and_unlinks_empty_sources"
       ]
     },
     {
@@ -1609,7 +1618,7 @@
       "observation": "最後に表示したPJまたは無名作業だけが一覧と編集対象に残る",
       "status": "automated",
       "testIds": [
-        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_workspace_switch_publishes_atomically_and_rolls_back_failed_replacement",
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_folder_append_preserves_edits_and_rolls_back_failed_import",
         "node:tests/saving/test_renamed_source_recovery_e2e.cjs::late initial catalog response preserves the project opened by the user"
       ]
     },
@@ -2256,10 +2265,12 @@
       "sourceIds": [
         "WS-123"
       ],
-      "observation": "Bが完全に読めた時だけBの無名作業へ切り替え、Aの内部作業を破棄する。",
+      "observation": "Bを読み込んだら、Aの無名作業を保持し、Bの画像を末尾に追加する。",
       "status": "automated",
       "testIds": [
-        "python:tests.test_unnamed_folder_reload.UnnamedFolderReloadTests.test_same_folder_reload_keeps_history_manual_edits_and_allows_switch"
+        "python:tests.test_settings_import_regressions.SettingsImportRegressionTests.test_live_browser_settings_detection_and_file_entry_points",
+        "python:tests.test_http_import_regression.FolderLoadLoggingContractTests.test_folder_endpoint_returns_mixed_failures_and_all_invalid_failure_list",
+        "python:tests.test_unnamed_folder_reload.UnnamedFolderReloadTests.test_same_folder_reload_and_second_folder_append_keep_manual_edits_and_history"
       ]
     },
     {
@@ -2270,7 +2281,7 @@
       "observation": "Bの読込失敗時はAの画像・候補・履歴・選択を保持する",
       "status": "automated",
       "testIds": [
-        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_workspace_switch_publishes_atomically_and_rolls_back_failed_replacement"
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_folder_append_preserves_edits_and_rolls_back_failed_import"
       ]
     },
     {
@@ -2305,7 +2316,7 @@
       "observation": "成功時だけ作業用workspace、source、画像とactive情報を公開する。",
       "status": "automated",
       "testIds": [
-        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_workspace_switch_publishes_atomically_and_rolls_back_failed_replacement"
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_folder_append_preserves_edits_and_rolls_back_failed_import"
       ]
     },
     {
@@ -2317,7 +2328,7 @@
       "status": "automated",
       "testIds": [
         "node:tests/test_folder_permissions_e2e.cjs::unnamed browser workspace promotion keeps its actual directory and browser-file handles under the same workspace id",
-        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_workspace_switch_publishes_atomically_and_rolls_back_failed_replacement"
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_folder_append_preserves_edits_and_rolls_back_failed_import"
       ]
     },
     {
@@ -2330,8 +2341,7 @@
       "testIds": [
         "node:tests/test_import_picker_e2e.cjs::import picker browser coverage",
         "python:tests.test_http_live_endpoints.LiveHttpEndpointTests.test_named_project_open_discards_active_projectless_catalog_across_restart",
-        "python:tests.test_server.MozarieTests.test_projectless_browser_workspace_detaches_without_leaving_an_active_record",
-        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_workspace_switch_publishes_atomically_and_rolls_back_failed_replacement"
+        "python:tests.test_server.MozarieTests.test_projectless_browser_workspace_detaches_without_leaving_an_active_record"
       ]
     },
     {
@@ -2339,10 +2349,10 @@
       "sourceIds": [
         "WS-126"
       ],
-      "observation": "Bの作業を公開できた時だけactive情報、一覧、候補、履歴をBへ切り替え、Aの内部workspaceを破棄する。",
+      "observation": "Bの読込成功時は同じ無名作業に画像を追加し、Aの画像・候補・手描き・履歴と追加順を再読込後も保持する。",
       "status": "automated",
       "testIds": [
-        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_workspace_switch_publishes_atomically_and_rolls_back_failed_replacement"
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_folder_append_preserves_edits_and_rolls_back_failed_import"
       ]
     },
     {
@@ -2350,10 +2360,10 @@
       "sourceIds": [
         "WS-126"
       ],
-      "observation": "公開に失敗した場合はAの一覧・候補・履歴とactive情報を保持し、Bの内部workspaceを残さない",
+      "observation": "追加に失敗した場合はAの一覧・候補・手描き・履歴とactive情報を保持し、Bの取込元を残さない。",
       "status": "automated",
       "testIds": [
-        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_workspace_switch_publishes_atomically_and_rolls_back_failed_replacement"
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_unnamed_folder_append_preserves_edits_and_rolls_back_failed_import"
       ]
     },
     {

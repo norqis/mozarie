@@ -366,7 +366,6 @@ class CatalogMixin:
                         self.project_read_only = False
                         self.source_mismatches = {}
                     self.images = {record.image_id: record for record in records}
-                    self.order = [record.image_id for record in records]
                     self.candidates = {} if prehydrated is None else {image_id: candidates for image_id, (_revision, candidates) in prehydrated.items()}
                     self.candidate_revisions = ({record.image_id: 0 for record in records} if prehydrated is None
                                                 else {record.image_id: prehydrated.get(record.image_id, (0, []))[0] for record in records})
@@ -382,10 +381,9 @@ class CatalogMixin:
                         self.catalog_id = None
                         self.workspace_id = publish_workspace_id
                         self.project_read_only = False
-                    saved_order = self.workspace_store.catalog_order(self.workspace_id) if self.workspace_id else []
+                    saved_order = self.workspace_store.catalog_order(self.workspace_id) if self.workspace_id else list(self.images)
                     self.catalog_order_ranks = {image_id: index for index, image_id in enumerate(saved_order)}
-                    if saved_order:
-                        self.order.sort(key=lambda image_id: self.catalog_order_ranks.get(image_id, len(saved_order)))
+                    self.order = [image_id for image_id in saved_order if image_id in self.images]
                     if publish_source_mismatches is not None:
                         self.source_mismatches = dict(publish_source_mismatches)
                     # Old unnamed data is removed only after the active pointer
@@ -449,32 +447,6 @@ class CatalogMixin:
             with self.lock:
                 if expected_catalog_generation is not None:
                     self._assert_catalog_expectation(expected_project_id, expected_catalog_generation)
-            if not raw_path or not isinstance(raw_path, str):
-                return self._set_root(raw_path)
-            candidate = Path(raw_path).expanduser()
-            if not candidate.is_absolute():
-                return self._set_root(raw_path)
-            root = candidate.resolve()
-            if not root.is_dir():
-                return self._set_root(raw_path)
-            with self.lock:
-                catalog_id = self.catalog_id
-                workspace_id = self.workspace_id
-            if catalog_id is None:
-                # An unnamed workspace is retained only when its native source
-                # is the same folder. A different folder stages a fresh hidden
-                # workspace after its scan succeeds.
-                if workspace_id is None:
-                    return self._set_root(raw_path, inherit_current_catalog=False)
-                sources = self.workspace_store.project_sources(workspace_id)
-                same_workspace_source = any(
-                    source["kind"] == "native-folder" and source.get("nativePath")
-                    and native_source_identity(str(source["nativePath"])) == native_source_identity(root)
-                    for source in sources
-                )
-                return self._set_root(raw_path, inherit_current_catalog=same_workspace_source)
-            # Every folder loaded into an open project belongs to that project.
-            # _set_root reconciles this source and retains the other sources.
             return self._set_root(raw_path)
 
     def _set_root(self, raw_path: str, project_id: str | None = None, *, defer_replace: bool = False,
@@ -496,6 +468,7 @@ class CatalogMixin:
             previous_catalog_id = self.catalog_id
             previous_workspace_id = self.workspace_id
             previous_catalog_generation = self.catalog_generation
+            has_live_images = bool(self.images)
 
         catalog_id = project_id or (previous_workspace_id if inherit_current_catalog else None)
         if catalog_id is not None and not self.workspace_store.catalog_exists(catalog_id):
@@ -516,6 +489,11 @@ class CatalogMixin:
                                                if source["kind"] == "native-folder"
                                                and source["identity"].casefold() == native_source_identity(root).casefold()), None):
                     source_id = str(existing_source["id"])
+                elif previous_catalog_id is None and not has_live_images and project_id is None:
+                    # After restart only a known folder resumes the unnamed workspace.
+                    # Once images are visible, every additional folder appends to it.
+                    catalog_id = None
+                    inherit_current_catalog = False
             if source_id is not None:
                 stored_metadata = self.workspace_store.source_image_metadata(source_id)
 
@@ -690,6 +668,8 @@ class CatalogMixin:
             raise ClientError("指定フォルダーに対応画像がありません。", "image_read_failed")
         if not records:
             raise ClientError("指定フォルダーの対応画像を読み込めませんでした。", "image_read_failed", {"failures": scan_failures})
+        # Give each new batch a stable insertion order independent of scan worker timing.
+        records.sort(key=lambda record: (record.relative_path.casefold(), record.relative_path))
         # A fresh unnamed folder becomes durable only after every source image
         # has passed the scan above. Failed scans leave the prior workspace and
         # its undo history untouched.
@@ -698,16 +678,11 @@ class CatalogMixin:
         if catalog_id is None:
             created_projectless_id, source_id, created_projectless_stored = self.workspace_store.create_projectless_native_workspace(root, records)
             catalog_id = created_projectless_id
-        if source_id is None:
-            try:
-                source_id = self.workspace_store.ensure_project_source(
-                    catalog_id, kind="native-folder", display_name=root.name or str(root), identity=native_source_identity(root),
-                )
-            except Exception:
-                if created_projectless_id is not None:
-                    self.workspace_store.delete_project(created_projectless_id)
-                raise
-        records.sort(key=lambda record: (record.relative_path.casefold(), record.relative_path))
+        new_source = source_id is None
+        if new_source:
+            source_id = self.workspace_store.ensure_project_source(
+                catalog_id, kind="native-folder", display_name=root.name or str(root), identity=native_source_identity(root),
+            )
         prehydrated: dict[str, tuple[int, list[Candidate]]] | None = None
         relink_previous_source: dict[str, Any] | None = None
         relink_previous_project: dict[str, Any] | None = None
@@ -740,11 +715,16 @@ class CatalogMixin:
                 )
                 relink_committed = True
             elif catalog_id is not None:
-                preview = self.workspace_store.preview_reconcile_images(catalog_id, source_id, records)
-                staged_records, _staged_mismatches = self._apply_source_state(records, preview, source_id, root, keep_unstored=allow_new)
-                prehydrated = self._stage_workspace_candidates(staged_records)
-                stored = (self.workspace_store.reconcile_native_source(catalog_id, source_id, root, records)
-                          if allow_new else self.workspace_store.reconcile_images(catalog_id, records, source_id=source_id, allow_new=False))
+                try:
+                    preview = self.workspace_store.preview_reconcile_images(catalog_id, source_id, records)
+                    staged_records, _staged_mismatches = self._apply_source_state(records, preview, source_id, root, keep_unstored=allow_new)
+                    prehydrated = self._stage_workspace_candidates(staged_records)
+                    stored = (self.workspace_store.reconcile_native_source(catalog_id, source_id, root, records)
+                              if allow_new else self.workspace_store.reconcile_images(catalog_id, records, source_id=source_id, allow_new=False))
+                except Exception:
+                    if new_source:
+                        self.workspace_store.rollback_import(catalog_id, source_id, [], delete_source=True)
+                    raise
             else:
                 stored = {}
         except ProjectSourcePathConflictError as exc:
@@ -798,7 +778,6 @@ class CatalogMixin:
             with self.lock:
                 retained = [record for record in self.images.values() if record.source_id != source_id]
             records = retained + records
-            records.sort(key=lambda record: (record.relative_path.casefold(), record.relative_path, record.image_id))
         try:
             if catalog_id is not None and (
                 prehydrated is None or set(prehydrated) != {record.image_id for record in records}
@@ -1139,7 +1118,6 @@ class CatalogMixin:
                 )
                 staged_sources.append((str(source["id"]), root, source_records))
                 records.extend(source_records)
-            records.sort(key=lambda record: (record.relative_path.casefold(), record.relative_path, record.image_id))
             prehydrated = self._stage_workspace_candidates(records)
             reconciled_sources, project, rollback = self.workspace_store.reconcile_project_open(catalog_id, staged_sources, resume=resume)
             try:
@@ -1149,7 +1127,6 @@ class CatalogMixin:
                     accepted, mismatches = self._apply_source_state(source_records, reconciled_sources[source_id], source_id, root)
                     records.extend(accepted)
                     staged_source_mismatches.update(mismatches)
-                records.sort(key=lambda record: (record.relative_path.casefold(), record.relative_path, record.image_id))
                 images = self._replace_catalog(
                     native_roots[0], records, prehydrated=prehydrated,
                     publish_catalog_id=catalog_id, publish_read_only=project["status"] == "completed",
@@ -1416,6 +1393,7 @@ class CatalogMixin:
                 workspace_id = self.workspace_id
                 catalog_generation = self.catalog_generation
                 image_ids = tuple(self.images)
+            saved_order = self.workspace_store.catalog_order(publish_catalog_id) if publish_catalog_id else []
             locks = [(image_id, self.image_io_lock(image_id)) for image_id in image_ids]
             with ExitStack() as stack:
                 for _image_id, image_lock in sorted(locks):
@@ -1438,6 +1416,7 @@ class CatalogMixin:
                         self.catalog_id = publish_catalog_id
                         self.workspace_id = publish_catalog_id
                         self.project_read_only = publish_read_only
+                        self.catalog_order_ranks = {image_id: index for index, image_id in enumerate(saved_order)}
                         self.catalog_sources = [dict(source) for source in publish_sources or []]
                 self._clear_cache()
                 self._release_detached_session(session)
@@ -1458,6 +1437,16 @@ class CatalogMixin:
     def remove_image_from_catalog(self, image_id: str) -> dict[str, Any]:
         """Remove one image's working state without deleting its source file."""
         return self.remove_images_from_catalog([image_id])
+
+    def _refresh_sources_after_removal(self) -> None:
+        # Only durable membership can distinguish an empty source from a disconnected one.
+        self.catalog_sources = self.workspace_store.project_sources(self.workspace_id) if self.workspace_id else []
+        self.source_roots = {
+            source["id"]: self.source_roots[source["id"]]
+            for source in self.catalog_sources if source["id"] in self.source_roots
+        }
+        if self.root not in self.source_roots.values():
+            self.root = next(reversed(self.source_roots.values()), None)
 
     def prepare_source_delete(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Check the catalogue and native file fingerprints before deletion."""
@@ -1959,10 +1948,11 @@ class CatalogMixin:
                     if removed_ids:
                         removed_set = set(removed_ids)
                         self.order = [current_id for current_id in self.order if current_id not in removed_set]
-                    if not self.order and self.catalog_id is None and self.workspace_id:
+                        self._refresh_sources_after_removal()
+                    if removed_ids and not self.order and not self.catalog_sources and self.catalog_id is None and self.workspace_id:
                         self.workspace_store.delete_project(self.workspace_id)
                         self.workspace_id = None
-                        self.catalog_sources = []
+                        self.catalog_order_ranks = {}
                         self.catalog_generation += 1
                     for image_id in removed_ids:
                         self._discard_browser_save_tokens_for_image_unchecked(image_id)
@@ -2000,6 +1990,8 @@ class CatalogMixin:
         self.cleanup_browser_save_files()
         for image_id in removed_ids:
             self.invalidate_sam_image(image_id)
+        if source_delete_token is None:
+            return {**snapshot, "removedImageIds": removed_ids}
         return {"images": snapshot["images"], "removedImageIds": removed_ids,
                 "catalogGeneration": snapshot["catalogGeneration"]}
 
@@ -2450,12 +2442,18 @@ class CatalogMixin:
                         self.images[record.image_id] = record
                         if previous is None:
                             new_ids.append(record.image_id)
-                    order_key = (lambda image_id: self.catalog_order_ranks.get(image_id, len(self.catalog_order_ranks))) if self.catalog_order_ranks else (lambda image_id: self.images[image_id].relative_path.lower())
-                    if len(new_ids) == 1:
-                        insort_right(self.order, new_ids[0], key=order_key)
-                    elif new_ids:
-                        new_ids.sort(key=order_key)
-                        self.order = list(merge(self.order, new_ids, key=order_key))
+                    if any(image_id in self.catalog_order_ranks for image_id in new_ids):
+                        # Reconnected files retain their original slots among visible images.
+                        def order_key(image_id: str) -> int:
+                            return self.catalog_order_ranks.get(image_id, len(self.catalog_order_ranks))
+
+                        if len(new_ids) == 1:
+                            insort_right(self.order, new_ids[0], key=order_key)
+                        else:
+                            new_ids.sort(key=order_key)
+                            self.order = list(merge(self.order, new_ids, key=order_key))
+                    else:
+                        self.order.extend(new_ids)
                     if published_imported:
                         self.catalog_sources = self.workspace_store.project_sources(self.workspace_id) if self.workspace_id else []
                         # Browser imports are committed one request at a time.
@@ -2716,17 +2714,26 @@ class CatalogMixin:
         self._assert_record_stat_matches(record)
         return record
 
-    def reorder_catalog(self, image_ids: list[str]) -> dict[str, Any]:
+    def reorder_catalog(self, image_ids: list[str] | None = None, *, sort_by: str | None = None) -> dict[str, Any]:
         with self.import_lock, self.lock:
             self._assert_catalog_mutable()
+            if sort_by is not None:
+                if sort_by != "added" or image_ids is not None:
+                    raise ClientError("画像の並び順が正しくありません。", "input_invalid")
+                added = self.workspace_store.catalog_order(self.workspace_id, added=True) if self.workspace_id else list(self.images)
+                image_ids = [image_id for image_id in added if image_id in self.images]
             if (not isinstance(image_ids, list) or any(not isinstance(value, str) for value in image_ids)
                     or len(image_ids) != len(self.order) or set(image_ids) != set(self.order)):
                 raise ClientError("画像一覧が変更されました。", "stale_catalog")
             if image_ids != self.order:
+                # Only replace visible slots so disconnected sources keep their positions.
+                visible = iter(image_ids)
+                saved_order = [next(visible) if image_id in self.images else image_id for image_id in self.catalog_order_ranks]
+                saved_order.extend(visible)
                 if self.workspace_id:
-                    self.workspace_store.set_catalog_order(self.workspace_id, image_ids)
+                    self.workspace_store.set_catalog_order(self.workspace_id, saved_order)
                 self.order = list(image_ids)
-                self.catalog_order_ranks = {image_id: index for index, image_id in enumerate(image_ids)}
+                self.catalog_order_ranks = {image_id: index for index, image_id in enumerate(saved_order)}
                 self.catalog_generation += 1
         return self.catalog_snapshot()
 

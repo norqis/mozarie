@@ -90,6 +90,7 @@ class JobsSavingCoverageTests(unittest.TestCase):
         state.workspace_store.browser_save_receipt.return_value = None
         state.workspace_store.manual_revisions.return_value = {}
         state.workspace_store.acknowledge_browser_save_receipt.return_value = True
+        state._refresh_sources_after_removal = Mock()
         state.save_journal = Mock()
         state.save_journal.row.return_value = None
         state.image_io_lock = lambda _image_id: threading.RLock()
@@ -572,10 +573,12 @@ class JobsSavingCoverageTests(unittest.TestCase):
             state.workspace_store.commit_save.side_effect = RuntimeError("db")
             with self.assertRaises(RuntimeError): state.commit_browser_save(record.image_id, 1, "rollback", "deleted")
             self.assertTrue(record.path.exists())
+            state._refresh_sources_after_removal.assert_not_called()
             state.workspace_store.commit_save.side_effect = None
             thumb = state.cache_dir / "thumbnails" / f"{record.image_id}-one.jpg"; thumb.parent.mkdir(parents=True); thumb.write_bytes(b"x")
             state.browser_save_tokens["deleted"] = token
             result = state.commit_browser_save(record.image_id, 1, "deleted", "deleted")
+            state._refresh_sources_after_removal.assert_called_once_with()
             self.assertEqual(
                 {key: result[key] for key in ("cleared", "stale", "deleted", "catalogGeneration")},
                 {"cleared": True, "stale": False, "deleted": True, "catalogGeneration": state.catalog_generation},
@@ -606,6 +609,7 @@ class JobsSavingCoverageTests(unittest.TestCase):
             record.source_kind = "session"; record.path.unlink()
             state.browser_save_tokens = {"session-delete": base}; state.browser_save_receipts = {}
             self.assertTrue(state.commit_browser_save(record.image_id, 1, "session-delete", "deleted")["deleted"])
+            state._refresh_sources_after_removal.assert_called_once_with()
         with tempfile.TemporaryDirectory() as raw:
             directory = Path(raw); record = self.record(directory); state = self.make_saving(directory)
             state.images[record.image_id] = record; state.order = [record.image_id]

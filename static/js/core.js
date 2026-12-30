@@ -943,6 +943,7 @@ function updateActionButtons() {
   $("#applyStartButton").disabled = busyLocked || mutationLocked || catalogStaging || mutatingCandidates || state.applyTargetIds.length === 0
     || Boolean(applyRestrictionMessage()) || (selectedSaveMode() === "copy" && !state.settings?.saving?.default_output_directory);
   $("#overviewButton").disabled = busyLocked || state.images.length === 0;
+  $("#gallerySortButton").disabled = filterLocked || mutationLocked || switchingImages || state.images.length < 2;
   const visibleImages = galleryFilteredImages();
   const visibleIndex = visibleImages.findIndex((image) => image.id === state.currentId);
   $("#previousImageButton").disabled = busyLocked || switchingImages || visibleImages.length === 0 || visibleIndex === 0;
@@ -1087,7 +1088,7 @@ function setMosaicPreviewEnabled(enabled) {
   render();
 }
 
-function resetCatalog(images, root) {
+function resetCatalog(images, root, { preserveSourceAccess = false } = {}) {
   if (typeof clearPendingBrowserProjectSources === "function") clearPendingBrowserProjectSources();
   ++state.imageGeneration;
   closeBoundaryModeMenu({ restoreFocus: true });
@@ -1098,8 +1099,11 @@ function resetCatalog(images, root) {
   state.images = images;
   state.singleSave = null;
   state.projectHistory.clear();
-  state.sourceAccess.clear();
-  state.projectlessDirectorySources.clear();
+  if (preserveSourceAccess) pruneSourceAccess();
+  else {
+    state.sourceAccess.clear();
+    state.projectlessDirectorySources.clear();
+  }
   state.missingNativeSources = [];
   state.galleryFilter.clear(); state.overviewFilter.clear(); state.overviewQuery = "";
   for (const input of document.querySelectorAll("[data-gallery-filter], [data-overview-filter]")) input.checked = false;
@@ -1122,7 +1126,7 @@ function applyProjectSnapshot(snapshot) {
   state.workspaceId = snapshot?.workspaceId || null;
   state.historyDurable = snapshot?.historyDurable === true;
   state.projectReadOnly = snapshot?.readOnly === true || state.project?.status === "completed";
-  if (typeof renderProjectCurrent === "function") renderProjectCurrent();
+  if (typeof renderProjectCurrent === "function") renderProjectCurrent(snapshot?.removedImageIds?.length ? snapshot.sources : null);
   updateActionButtons();
 }
 
@@ -1173,7 +1177,7 @@ async function loadFolder({ skipSameSourceWarning = false, path: suppliedPath = 
       await flushAllWorkspaceMutations();
       const data = await catalogApi("/api/folder", { path }, { method: "POST", signal, resyncOnFailure: false });
       if (!isCurrentCatalogEpoch(epoch)) return;
-      resetCatalog(data.images || [], data.root || path);
+      resetCatalog(data.images || [], data.root || path, { preserveSourceAccess: true });
       importedRoot = data.root || path;
       importSucceeded = true;
       applyProjectSnapshot(data);

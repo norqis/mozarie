@@ -1,5 +1,15 @@
 # 自動テストの対応
 
+追加読込後の対象画像は、SD-039.1・SD-147.1 の `test_candidate_publication.py` で追加した `tiles.png` にだけ候補が作られること、SV-011.1 の `filename_only_save_live_browser.cjs` でドロップ後に選択した JPEG を F2 で改名・保存し、先頭の元画像が変わらないことを確認する。
+
+WS-096.1・WS-098 の `workspace/test_project_catalog_lifecycle.py` は、最後の登録画像を外したフォルダーだけを解除し、既存プロジェクトの警告対象から外すことを確認する。非表示画像や未接続の画像が残る取込元は保持する。一覧からの削除と全消去では元ファイルと空のプロジェクトを残し、再登録できる。元画像削除、コピー保存後の削除、解除失敗時の画像と登録の復元、旧版の空の取込元の整理も検証する。`workspace/test_project_details.py` はブラウザーで選択したフォルダーを最後の画像まで識別でき、解除後は詳細と一覧の両方から消えることを実 HTTP で確認する。
+
+WS-123.1 の `settings_import_live_browser_helper.cjs` は実 Chromium でドロップ・画像選択後に別フォルダーをパス指定し、読込完了後の全既存画像の ID と並び、両方のファイルハンドル、同名画像が別 ID で末尾に追加されること、追加画像の取込元と寸法を確認する。WS-098.1 の `test_boundary_catalog_concurrency.py` では境界検出の準備中も一覧消去・フォルダー追加・プロジェクト削除が完了し、追加時は元画像と追加画像の順になることを確認する。
+
+WS-123.1 の `test_http_import_regression.py` は実 HTTP で正常画像と破損画像を含むフォルダーを追加し、既存一覧の末尾に正常画像だけが加わり、破損画像が失敗一覧に出ることを確認する。続いて全件破損のフォルダーを指定しても追加済みの一覧を保持する。
+
+WS-123・WS-125・WS-126・WS-142 の `test_unnamed_folder_reload.py` と `workspace/test_project_catalog_lifecycle.py` は、無名作業への別フォルダー追加で作業ID、既存画像、候補、手描き、履歴を保持することを確認する。破損画像だけのフォルダーや SQLite の画像登録失敗では一覧を変更せず、失敗した取込元も残さない。再起動後は選択したフォルダーだけを読み込み、両方を逆順に再指定しても元の追加順と各画像の編集を復元する。
+
 SV-011.1 の `tests/gallery/test_catalog_reorder_e2e.cjs` はディレクトリ別連番の初期オフ、連番との有効状態の連動、保存準備失敗からの復帰を確認する。実Chromiumで同名の別フォルダー、同じフォルダーを再取得したハンドル、同一ハンドルを区別して送信する。さらに `test_browser_overwrite_restarts_numbering_per_actual_parent` は実HTTPで交互に並んだ画像を上書きし、両フォルダーに 01.png・02.png だけが残り、それぞれの画像バイト列が一致することを確認する。
 
 ED-025.1 の `test_editor_direct_observations_e2e.cjs` はモザイク・除外と両消しゴムで画像外のクリックを検証する。円が重なった画素だけが変わり、完全に外れた場合は履歴も変わらない。角、画像外からのドラッグ、取り消しとやり直し、左右反転した拡大比較表示でも画素を確認する。
@@ -307,6 +317,8 @@ DI-189.1 は実HTTP接続でJSONの一時保存作成／途中書込みを失敗
 
 DI-050.1・DI-185.2・WS-010.2 は `gallery/test_catalog_reorder_e2e.cjs` で画像一覧の実ホイールスクロール、画像名・寸法がカード内に表示されること、仮想表示件数、画像DOMの標準ドラッグ禁止、専用モードの前後・先頭末尾・キーボード・ポインター移動、フィルター内の前後移動、端での自動スクロール、取消・適用・保存失敗後の再試行を検証する。古い一覧の適用と再取得がともに失敗しても、仮の順序を破棄してエラーを表示する。編集中の順序は元一覧を変えず、適用後に左一覧と保存対象の順序へ反映する。新しい各ボタンと連番のON/OFF・入力・位置セレクトはUI操作台帳にも登録する。
 
+DI-185.2・WS-010.2・SV-011.1 の `gallery/test_catalog_reorder_e2e.cjs` は「画像一覧」の横からファイル名順と追加した順を選び、編集名の数字順、同名の順序保持、編集中の画像、左一覧の絞り込み、画像一覧の検索結果、連番保存の対象順を確認する。処理中・読み取り専用・手動入替中は操作できず、並べ替えに失敗しても直前の順序を保つ。`gallery/test_catalog_order_and_numbering.py` は別フォルダー・再読込・アップロードの新着画像が末尾へ追加され、手動入替・削除・プロジェクト再開を経ても追加順を復元できることと、復元した順序での連番ファイル名を照合する。
+
 SV-011.1 の `gallery/test_catalog_order_and_numbering.py` は2～5桁の最大枚数と桁超過、3種類の命名、既存名への衝突、tokenと出力名の対応を検証する。並べ替えは実HTTP・SQLiteで適用、古い世代と不一致IDの拒否、DB失敗時の順序保持、プロジェクト再開後の復元を確認する。連番名は元画像の編集名と分離し、無変更コピー・上書き改名の原画像バイトを保持する。実HTTP・Chromiumによる操作から3種類の一括コピーと元画像上書きまで実行し、並べた順番と実ファイル名・全バイトを照合する。実OSダイアログやGPUは使用しない。
 
 ## 名前だけの保存と範囲合成のメモリ
@@ -384,7 +396,9 @@ SD-061.3 の `detection/test_exclusion_memory.py` は24候補での作業メモ�
 
 キーボードでフォーカスした取消ボタン・削除対象外の要素の試験は、実際にTabを入力してから対象へフォーカスし、マウス操作後のショートカット復帰とは区別して検証します。既存の取消・削除抑止のアサーションも維持します。
 
-WS-011.1・WS-011.2 は、別フォルダー読込で無名作業へ切り替える旧契約を、開いているプロジェクトへの追加に変更しました。`ProjectCatalogCoverageTests.test_adding_other_folder_preserves_project_sources_edits_and_restart` は別ディレクトリの同名画像、候補・手描き・名前変更・確認状態・履歴の独立、再読込の重複防止、空／破損フォルダー失敗時の全状態保持、再起動後の復元を確認します。既存の自動並び順は維持し、保存済み手動順序は保持します。`LiveProjectHistoryBrowserTests.test_project_keeps_native_paths_picker_and_drop_imports_together` は実HTTP・SQLite・Chromiumでパス入力、フォルダー選択、画像選択、ドロップを同じプロジェクトへ混在させ、既存IDと確認状態を保持することを確認します。OSの選択画面だけを実OPFSハンドルで置き換えます。別ソース同名画像のZIP出力試験も、公開のフォルダー追加経路から検証します。
+WS-011.1・WS-011.2 は、別フォルダー読込で無名作業へ切り替える旧契約を、開いているプロジェクトへの追加に変更しました。`ProjectCatalogCoverageTests.test_adding_other_folder_preserves_project_sources_edits_and_restart` は別ディレクトリの同名画像、候補・手描き・名前変更・確認状態・履歴の独立、再読込の重複防止、空／破損フォルダー失敗時の全状態保持、再起動後の復元を確認します。既存の順序を保持し、新しい画像は末尾に追加します。`LiveProjectHistoryBrowserTests.test_project_keeps_native_paths_picker_and_drop_imports_together` は実HTTP・SQLite・Chromiumでパス入力、フォルダー選択、画像選択、ドロップを同じプロジェクトへ混在させ、既存IDと確認状態を保持することを確認します。OSの選択画面だけを実OPFSハンドルで置き換えます。別ソース同名画像のZIP出力試験も、公開のフォルダー追加経路から検証します。
+
+WS-084.1 の `workspace/test_project_manager_details_e2e.cjs` は Chromium の専用ファイルシステムと IndexedDB で、同じフォルダーの確認に現在も登録のあるプロジェクトだけが表示されることを検証する。最後の登録が外れた別プロジェクトの記録がブラウザーに残っていても確認は出ず、現在のプロジェクトの別名で記録されたフォルダーには既存の登録IDで画像を追加する。
 
 WS-036.4 は `LiveProjectHistoryBrowserTests.test_source_delete_navigation_restores_editor_and_candidate_controls` と `test_list_removal_navigation_restores_editor_and_candidate_controls` で確認します。実HTTP・SQLite・Chromiumで削除応答を保留して処理中の無効化を観測し、絞り込み後の次画像・末尾の前画像へ移動した後のツール、検出候補・手描き3層、一括ボタンの再有効化と実操作を確認します。確認済み画像は移動先から除外し、絞り込み対象がなくなると編集不可へ戻します。終了時に候補欄を一度再生成し、全画面の状態更新ごとの再生成は追加しません。
 

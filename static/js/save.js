@@ -990,7 +990,7 @@ async function removeSavedCatalogEntries(imageIds, catalogEpoch, selection) {
   state.images = data.images || state.images;
   loadReviewedPaths();
   const removedImageIds = Array.isArray(data.removedImageIds) ? data.removedImageIds : [];
-  if (expectedProjectId && removedImageIds.length) await forgetProjectImageSources(expectedProjectId, removedImageIds);
+  if (expectedProjectId && removedImageIds.length) await forgetProjectImageSources(expectedProjectId, removedImageIds, data.sources);
   const removed = new Set(removedImageIds);
   if (removed.has(state.pendingImageId)) {
     state.pendingImageId = null; state.pendingImageKey = null; state.pendingCandidateKey = null;

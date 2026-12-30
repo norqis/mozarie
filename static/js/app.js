@@ -72,7 +72,7 @@ let sameSourceProjects = [];
 let sameSourcePath = "";
 let sameSourceSelectedProjectId = "";
 let sameSourceDirectoryHandle = null;
-let sameSourceCurrentSourceId = null;
+let sameSourceCurrentSource = null;
 let sameSourceDirectoryProjectId = null;
 let sameSourceBusy = false;
 let projectDeleteId = "";
@@ -275,8 +275,14 @@ function projectDate(value) {
   return new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "short" }).format(new Date(Math.floor(timestamp / 1000000)));
 }
 function projectSource(project) { return project?.sourceRoot || t("project.noSource"); }
-function renderProjectCurrent() {
+function renderProjectCurrent(remainingSources = null) {
   const project = state.project;
+  if (remainingSources) {
+    state.missingNativeSources = missingNativeSources(remainingSources);
+    const ids = new Set(remainingSources.map(source => source.id));
+    pendingBrowserProjectSources = pendingBrowserProjectSources.filter(source => ids.has(source.sourceId));
+    if (project && projectListProjects.has(project.id)) projectListProjects.set(project.id, project);
+  }
   const missingSource = state.missingNativeSources[0];
   $("#projectCurrent").textContent = project
     ? `${projectTitle(project)} · ${t(`project.${project.status}`)}${missingSource ? ` · ${t("project.sourceMissing")}: ${missingSource.displayName}` : ""}`
@@ -808,11 +814,11 @@ async function deleteProject(projectId) {
   }
 }
 
-function showSameSourceDialog(projects, { path = "", directoryHandle = null, currentSourceId = null, directoryProjectId = null } = {}) {
+function showSameSourceDialog(projects, { path = "", directoryHandle = null, currentSource = null, directoryProjectId = null } = {}) {
   sameSourceProjects = projects;
   sameSourcePath = path;
   sameSourceDirectoryHandle = directoryHandle;
-  sameSourceCurrentSourceId = currentSourceId;
+  sameSourceCurrentSource = currentSource;
   sameSourceDirectoryProjectId = directoryProjectId;
   $("#sameSourceSeparate").hidden = false;
   $("#sameSourceSeparate").textContent = t(directoryHandle ? "project.sameSourceAddCurrent" : "project.sameSourceSeparate");
@@ -886,11 +892,11 @@ function bindEvents() {
         const projects = (data.projects || []).filter((project) => others.has(project.id));
         if (projects.length) {
           endProjectOperation(); held = false;
-          showSameSourceDialog(projects, { directoryHandle: handle, currentSourceId: current?.sourceId || null, directoryProjectId: projectId });
+          showSameSourceDialog(projects, { directoryHandle: handle, currentSource: current, directoryProjectId: projectId });
           return;
         }
       }
-      await importProjectDirectoryHandle(handle, projectId, current?.sourceId || null);
+      await importProjectDirectoryHandle(handle, projectId, current?.sourceId, "add", current?.rememberedSourceId);
       await showSourceMismatches();
     }
     catch (error) { if (error?.name !== "AbortError") showUserError(error); }
@@ -984,13 +990,13 @@ function bindEvents() {
     $("#sameSourceDialog").querySelectorAll("button").forEach((button) => { button.disabled = true; });
     try {
       const handle = sameSourceDirectoryHandle;
-      const sourceId = sameSourceCurrentSourceId;
+      const current = sameSourceCurrentSource;
       if (handle) {
         const projectId = sameSourceDirectoryProjectId;
         $("#sameSourceDialog").close();
         await flushAllImageMutations();
         await flushAllWorkspaceMutations();
-        await importProjectDirectoryHandle(handle, projectId, sourceId);
+        await importProjectDirectoryHandle(handle, projectId, current?.sourceId, "add", current?.rememberedSourceId);
         await showSourceMismatches();
         return;
       }
@@ -1204,7 +1210,7 @@ function bindEvents() {
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
   };
-  const filterMenus = [["#galleryFilterMenu", "#galleryFilterButton"], ["#overviewFilterMenu", "#overviewFilterButton"]];
+  const filterMenus = [["#galleryFilterMenu", "#galleryFilterButton"], ["#overviewFilterMenu", "#overviewFilterButton"], ["#gallerySortMenu", "#gallerySortButton"]];
   for (const [menuId, buttonId] of [["#batchMoreMenu", "#batchMoreButton"], ["#selectionActionsMenu", "#selectionActionsButton"], ...filterMenus]) {
     const menu = $(menuId); const button = $(buttonId);
     menu.addEventListener("toggle", () => {

@@ -14,7 +14,7 @@ from mozarie.state import StudioState
 
 
 class UnnamedFolderReloadTests(unittest.TestCase):
-    def test_same_folder_reload_keeps_history_manual_edits_and_allows_switch(self):
+    def test_same_folder_reload_and_second_folder_append_keep_manual_edits_and_history(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             app_dir = root / "app"
@@ -62,11 +62,28 @@ class UnnamedFolderReloadTests(unittest.TestCase):
                 self.assertEqual(reopened.list_images()[0]["id"], image_id)
                 self.assertEqual(reopened.manual_workspace(image_id)["add"], expected)
                 self.assertTrue(reopened.project_history_status(image_id)["canUndo"])
-                switched = reopened.set_root(str(other))
-                self.assertEqual([image["relativePath"] for image in switched], ["other.png"])
-                self.assertNotEqual(reopened.workspace_id, workspace_id)
-                reopened.save_manual_workspace(switched[0]["id"], manual((3, 3)))
-                self.assertTrue(reopened.project_history_status(switched[0]["id"])["canUndo"])
+                history = reopened.project_history_status(image_id)
+                appended = reopened.set_root(str(other))
+                self.assertEqual([image["relativePath"] for image in appended], ["image.png", "other.png"])
+                self.assertEqual(reopened.workspace_id, workspace_id)
+                other_id = appended[1]["id"]
+                reopened.save_manual_workspace(other_id, manual((3, 3)))
+                other_mask = reopened.manual_workspace(other_id)["add"]
+                other_history = reopened.project_history_status(other_id)
+                self.assertTrue(other_history["canUndo"])
+                self.assertEqual(reopened.manual_workspace(image_id)["add"], expected)
+                self.assertEqual(reopened.project_history_status(image_id), history)
+                reopened.shutdown()
+
+                restarted = new_state()
+                self.assertEqual([item["id"] for item in restarted.set_root(str(other))], [other_id])
+                restored = restarted.set_root(str(source))
+                self.assertEqual([item["id"] for item in restored], [image_id, other_id])
+                self.assertEqual(restarted.workspace_id, workspace_id)
+                self.assertEqual(restarted.manual_workspace(image_id)["add"], expected)
+                self.assertEqual(restarted.manual_workspace(other_id)["add"], other_mask)
+                self.assertEqual(restarted.project_history_status(image_id), history)
+                self.assertEqual(restarted.project_history_status(other_id), other_history)
             finally:
                 for state in states:
                     state.shutdown()

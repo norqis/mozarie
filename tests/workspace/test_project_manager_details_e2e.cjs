@@ -70,6 +70,59 @@ async function withPage(body) {
   }
 }
 
+test("same-folder warning ignores detached browser sources and resolves active aliases", async () => {
+  await withPage(async (page, fixture) => {
+    const projects = ["detached", "other", "current"].map(id => ({ id, name: id, status: "working", imageCount: 1 }));
+    const sources = new Map([
+      ["other", { id: "other-source", kind: "browser-directory", identity: "browser:original" }],
+      ["current", { id: "canonical", kind: "browser-directory", identity: "browser:alias" }],
+    ]);
+    const snapshot = await (await page.request.get(fixture.url + "/api/images")).json();
+    await page.route("**/api/images", route => route.fulfill({ json: { ...snapshot, project: projects[2], sources: [sources.get("current")] } }));
+    await page.route("**/api/projects?*", route => route.fulfill({ json: { projects } }));
+    await page.route("**/api/project/detail?*", route => {
+      const id = new URL(route.request().url()).searchParams.get("projectId");
+      return route.fulfill({ json: { project: projects.find(project => project.id === id), sources: sources.has(id) ? [sources.get(id)] : [] } });
+    });
+    await page.goto(fixture.url, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => appStartup);
+    await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      const folder = await root.getDirectoryHandle("album", { create: true });
+      const file = await folder.getFileHandle("page.png", { create: true });
+      const writer = await file.createWritable();
+      try { await writer.write(await (await fetch("/api/image/sample")).blob()); }
+      finally { await writer.close(); }
+      window.showDirectoryPicker = () => root.getDirectoryHandle("album");
+      await rememberProjectSource("detached", folder, null, "old-source");
+      await rememberProjectSource("other", folder, null, "other-source");
+      await rememberProjectSource("current", folder, null, "alias");
+    });
+    await page.locator("#projectButton").click();
+    await page.locator("#projectSourceAdd").click();
+    await page.locator("#sameSourceDialog").waitFor();
+    const choices = await page.locator("#sameSourceList button").allTextContents();
+    assert.equal(choices.length, 1);
+    assert.match(choices[0], /^other /);
+    const imports = [];
+    await page.route("**/api/import/file", route => {
+      imports.push(route.request().headers()["x-mozarie-source-id"]);
+      return route.fulfill({ json: { catalogId: "current" } });
+    });
+    await page.locator("#sameSourceSeparate").click();
+    await page.waitForFunction(() => !state.projectOperationPending);
+    assert.deepEqual(imports, ["canonical"]);
+    sources.delete("other");
+    await page.locator("#projectSourceAdd").click();
+    await page.waitForFunction(() => !state.projectOperationPending);
+    assert.equal(await page.locator("#sameSourceDialog").isVisible(), false);
+    assert.equal(await page.locator("#errorDialog").isVisible(), false);
+    assert.deepEqual(imports, ["canonical", "canonical"]);
+    assert.equal(await page.evaluate(async () => (await rememberedProjectSources("current")).directories.length), 1);
+    assert.equal(await page.evaluate(async () => (await rememberedProjectSources("detached")).directories.length), 0);
+  });
+});
+
 test("project manager details keep the catalogue unchanged and expose resume downloads deletion and exact path copying", { timeout: 60000 }, async () => {
   await withPage(async (page, fixture) => {
     const path = `G:\\${"長いフォルダー名\\".repeat(18)}画像`;

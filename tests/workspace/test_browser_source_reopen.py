@@ -67,6 +67,25 @@ class BrowserSourceReopenTests(unittest.TestCase):
                     self.assertTrue(self.state.project_history_status(ids[1])["canUndo"])
                     self.assertEqual(len(self.state.workspace_store.project_sources(project["id"])), 1)
 
+    def test_reordering_visible_uploads_preserves_disconnected_slots_and_added_order(self):
+        data = self.png("white")
+        kind = "browser-files"
+        names = ("z.png", "a.png", "b.png")
+        ids = [self.import_file(name, "files", kind, data)[0]["imageId"] for name in names]
+        project = self.state.name_current_project("Reorder uploads")
+        source = self.state.workspace_store.project_sources(project["id"])[0]["id"]
+        self.state.reorder_catalog([ids[1], ids[2], ids[0]])
+        self.state.close_project()
+        self.state.open_project(project["id"])
+        for index in (0, 1):
+            self.import_file(names[index], source, kind, data, intent="restore")
+        self.assertEqual(self.state.order, [ids[1], ids[0]])
+        self.state.reorder_catalog([ids[0], ids[1]])
+        self.import_file(names[2], source, kind, data, intent="restore")
+        self.assertEqual(self.state.order, [ids[0], ids[2], ids[1]])
+        self.state.reorder_catalog(sort_by="added")
+        self.assertEqual(self.state.order, ids)
+
     def test_reconnecting_in_the_same_session_keeps_edits_and_only_one_staged_image(self):
         for kind in ("browser-files", "browser-directory"):
             with self.subTest(kind=kind):

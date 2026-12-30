@@ -12,8 +12,8 @@ from mozarie.state import StudioState
 
 
 class BoundaryCatalogConcurrencyTests(unittest.TestCase):
-    def test_clear_replace_and_delete_project_finish_during_boundary_preparation(self):
-        for operation in ("clear", "replace", "delete_project"):
+    def test_clear_append_and_delete_project_finish_during_boundary_preparation(self):
+        for operation in ("clear", "append", "delete_project"):
             with self.subTest(operation=operation), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).resolve()
                 app = root / "app"
@@ -68,7 +68,7 @@ class BoundaryCatalogConcurrencyTests(unittest.TestCase):
                     try:
                         if operation == "clear":
                             state.clear_catalog()
-                        elif operation == "replace":
+                        elif operation == "append":
                             state.set_root(str(replacement))
                         else:
                             state.delete_project(project_id)
@@ -101,8 +101,9 @@ class BoundaryCatalogConcurrencyTests(unittest.TestCase):
                         self.assertFalse(any(worker.is_alive() for worker in workers))
                         self.assertEqual(errors, [])
                     self.assertIsNone(state.sam_image_id)
-                    if operation == "replace":
-                        self.assertEqual(state.images[state.order[0]].path.parent, replacement)
+                    if operation == "append":
+                        self.assertEqual(state.order[0], image_id)
+                        self.assertEqual([state.images[key].path.parent for key in state.order], [source, replacement])
                     else:
                         self.assertEqual(state.order, [])
                     self.assertTrue((source / "one.png").exists())

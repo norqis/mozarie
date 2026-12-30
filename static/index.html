@@ -95,6 +95,13 @@
           <label><input type="checkbox" data-gallery-filter="hidden"> <span data-i18n="gallery.tabHidden">非表示</span></label>
         </fieldset>
         <button id="overviewButton" type="button" data-i18n="navigation.overview">画像一覧</button>
+        <button id="gallerySortButton" class="filter-menu-button" type="button" popovertarget="gallerySortMenu" aria-controls="gallerySortMenu" aria-expanded="false" data-i18n-title="gallery.sort" data-i18n-aria-label="gallery.sort" title="並べ替え" aria-label="並べ替え">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h9M3 9h6M3 14h3M15 4v12m-3-3 3 3 3-3"/></svg>
+        </button>
+        <div id="gallerySortMenu" class="filter-popover" popover>
+          <button id="gallerySortName" type="button" data-gallery-sort="name" data-i18n="gallery.sortName">ファイル名順</button>
+          <button id="gallerySortAdded" type="button" data-gallery-sort="added" data-i18n="gallery.sortAdded">追加した順</button>
+        </div>
       </div>
       <div class="gallery-viewport">
         <div id="gallery" class="gallery" data-i18n-aria-label="gallery.aria">

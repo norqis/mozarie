@@ -6,7 +6,7 @@ function closeBatchMoreMenus() {
 }
 
 function closeFilterPopovers() {
-  for (const id of ["#galleryFilterMenu", "#overviewFilterMenu"]) {
+  for (const id of ["#galleryFilterMenu", "#overviewFilterMenu", "#gallerySortMenu"]) {
     const menu = $(id);
     if (menu.matches(":popover-open")) menu.hidePopover();
   }
