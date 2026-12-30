@@ -228,16 +228,23 @@ async function forgetPendingProjectSource(projectId, sourceId, clientKey) {
   } finally { db.close(); }
 }
 
-async function forgetProjectImageSources(projectId, imageIds) {
-  const db = await directoryCatalogStore();
+async function forgetProjectImageSources(projectId, imageIds, sources = null) {
   const removed = new Set(imageIds || []);
-  if (!db || !projectId || !removed.size) return;
+  if (!projectId || (!removed.size && !sources)) return;
+  const db = await directoryCatalogStore();
+  if (!db) return;
+  const directoryIds = sources && new Set(sources.filter(source => source.kind === "browser-directory")
+    .flatMap(source => [source.id, source.identity, source.identity?.replace(/^browser:/, "")]));
   try {
     await new Promise((resolve, reject) => {
       const transaction = db.transaction("projectSources", "readwrite");
       const store = transaction.objectStore("projectSources");
       const request = store.index("projectId").getAll(IDBKeyRange.only(projectId));
-      request.onsuccess = () => { for (const row of request.result || []) if (removed.has(row.imageId)) store.delete(row.key); };
+      request.onsuccess = () => {
+        for (const row of request.result || []) {
+          if (removed.has(row.imageId) || (directoryIds && row.handle?.kind === "directory" && !directoryIds.has(row.sourceId))) store.delete(row.key);
+        }
+      };
       request.onerror = () => reject(request.error);
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
@@ -288,11 +295,22 @@ async function matchingProjectDirectorySources(handle) {
       const request = db.transaction("projectSources").objectStore("projectSources").getAll();
       request.onsuccess = () => resolve(request.result || []); request.onerror = () => resolve([]);
     });
-    const matches = [];
+    const projects = new Map();
     for (const row of rows) {
       if (!row.imageId && row.handle?.kind === "directory" && await handle.isSameEntry(row.handle).catch(() => false)) {
-        matches.push({ projectId: row.projectId, sourceId: row.sourceId });
+        if (!projects.has(row.projectId)) projects.set(row.projectId, []);
+        projects.get(row.projectId).push(row);
       }
+    }
+    const matches = [];
+    for (const [projectId, directories] of projects) {
+      const { sources } = await api(`/api/project/detail?projectId=${encodeURIComponent(projectId)}`).catch(error => {
+        if (error.code === "project_not_found") return { sources: [] };
+        throw error;
+      });
+      const active = canonicalRememberedProjectSources({ files: [], directories }, sources, []).directories;
+      if (active.length < directories.length) await forgetProjectImageSources(projectId, [], sources);
+      for (const { sourceId, rememberedSourceId } of active) matches.push({ projectId, sourceId, rememberedSourceId });
     }
     return matches;
   } finally { db.close(); }

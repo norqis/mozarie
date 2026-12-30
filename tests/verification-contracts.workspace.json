@@ -1377,6 +1377,7 @@
       "observation": "既存PJを示す警告と、既存PJを開く・別に作成の選択肢を表示する",
       "status": "automated",
       "testIds": [
+        "node:tests/workspace/test_project_manager_details_e2e.cjs::same-folder warning ignores detached browser sources and resolves active aliases",
         "node:tests/test_project_ui_runtime.cjs::same-source warning offers open separate and cancel without changing work until chosen"
       ]
     },
@@ -1541,9 +1542,14 @@
       "sourceIds": [
         "WS-096"
       ],
-      "observation": "元フォルダーにファイルがあっても削除済みのPJ画像を復活させない",
+      "observation": "削除済みのPJ画像を再開時に復活させず、最後の登録画像を外した取込元だけを解除する。非表示や未接続の画像は登録数に含める。",
       "status": "automated",
       "testIds": [
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_last_registered_image_unlinks_only_its_folder_and_allows_reimport",
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_removing_last_visible_image_keeps_unopened_unnamed_folder_edits",
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_upgrade_unlinks_legacy_empty_folder_without_losing_registered_images",
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_source_delete_and_copy_delete_unlink_last_registered_image",
+        "python:tests.workspace.test_project_details.ProjectDetailsTests.test_details_keep_browser_directory_identity_until_last_image_is_removed",
         "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_removed_project_image_does_not_revive_when_source_still_exists"
       ]
     },
@@ -1566,7 +1572,7 @@
       "observation": "画像データを消してPJを閉じる。",
       "status": "automated",
       "testIds": [
-        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_clear_project_images_closes_live_project_but_keeps_empty_project_and_sources",
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_clear_project_images_closes_live_project_and_unlinks_empty_sources",
         "python:tests.workspace.test_boundary_catalog_concurrency.BoundaryCatalogConcurrencyTests.test_clear_append_and_delete_project_finish_during_boundary_preparation",
         "python:tests.test_project_native_relink_http.ProjectNativeRelinkHttpTests.test_relink_publish_failure_restores_durable_source_and_retries"
       ]
@@ -1576,10 +1582,10 @@
       "sourceIds": [
         "WS-098"
       ],
-      "observation": "PJ自体は空で残り、元ファイルは残る",
+      "observation": "PJ自体は空で残り、取込元の登録を解除して元ファイルは残す",
       "status": "automated",
       "testIds": [
-        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_clear_project_images_closes_live_project_but_keeps_empty_project_and_sources"
+        "python:tests.workspace.test_project_catalog_lifecycle.ProjectCatalogCoverageTests.test_clear_project_images_closes_live_project_and_unlinks_empty_sources"
       ]
     },
     {

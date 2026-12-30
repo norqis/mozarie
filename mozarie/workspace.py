@@ -242,6 +242,13 @@ class WorkspaceStore:
                 CREATE TRIGGER IF NOT EXISTS project_image_update AFTER UPDATE ON images BEGIN
                     UPDATE catalogs SET updated_at=CAST(strftime('%s','now') AS INTEGER) * 1000000000 + CAST(substr(strftime('%f','now'), 4, 3) AS INTEGER) * 1000000 WHERE catalog_id=NEW.catalog_id;
                 END;
+                CREATE TRIGGER IF NOT EXISTS project_source_delete AFTER DELETE ON project_sources
+                WHEN OLD.kind='native-folder' BEGIN
+                    UPDATE catalogs SET source_root=(
+                        SELECT native_path FROM project_sources WHERE catalog_id=OLD.catalog_id AND kind='native-folder'
+                        ORDER BY created_at DESC,source_id DESC LIMIT 1
+                    ) WHERE catalog_id=OLD.catalog_id AND source_root=OLD.native_path COLLATE NOCASE;
+                END;
                 CREATE TRIGGER IF NOT EXISTS project_manual_insert AFTER INSERT ON manual_edits BEGIN
                     UPDATE catalogs SET updated_at=CAST(strftime('%s','now') AS INTEGER) * 1000000000 + CAST(substr(strftime('%f','now'), 4, 3) AS INTEGER) * 1000000
                     WHERE catalog_id=(SELECT catalog_id FROM images WHERE image_id=NEW.image_id);
@@ -265,6 +272,17 @@ class WorkspaceStore:
             if "manual_revision" not in columns:
                 db.execute("ALTER TABLE images ADD COLUMN manual_revision INTEGER NOT NULL DEFAULT 0")
             self._migrate_source_delete_operations(db)
+            # Clean up legacy empty sources only when installing the trigger. A subsequent
+            # connection can see a newly registered source while its import is still staged.
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='project_image_delete'").fetchone():
+                db.execute("""DELETE FROM project_sources WHERE NOT EXISTS
+                    (SELECT 1 FROM images WHERE source_id=project_sources.source_id)""")
+                db.execute("""CREATE TRIGGER project_image_delete AFTER DELETE ON images
+                    WHEN NOT EXISTS (SELECT 1 FROM images WHERE source_id=OLD.source_id) BEGIN
+                        DELETE FROM project_sources WHERE source_id=OLD.source_id;
+                    END""")
+            db.execute("COMMIT")
             if not existing:
                 db.execute("INSERT INTO meta(key, value) VALUES('schema_version', ?)", (str(self.VERSION),))
 

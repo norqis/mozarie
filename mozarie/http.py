@@ -654,6 +654,7 @@ class MosaicHandler(BaseHTTPRequestHandler):
                 if project is None or project["name"] is None:
                     raise ClientError("プロジェクトが見つかりません。", "project_not_found")
                 self._json({"project": project, "sources": [
+                    source if source["kind"] == "browser-directory" else
                     {key: source[key] for key in ("kind", "displayName", "nativePath")}
                     for source in STATE.workspace_store.project_sources(project_id)]})
             elif path == "/api/project/mismatches":

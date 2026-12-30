@@ -1,5 +1,7 @@
 # 自動テストの対応
 
+WS-096.1・WS-098 の `workspace/test_project_catalog_lifecycle.py` は、最後の登録画像を外したフォルダーだけを解除し、既存プロジェクトの警告対象から外すことを確認する。非表示画像や未接続の画像が残る取込元は保持する。一覧からの削除と全消去では元ファイルと空のプロジェクトを残し、再登録できる。元画像削除、コピー保存後の削除、解除失敗時の画像と登録の復元、旧版の空の取込元の整理も検証する。`workspace/test_project_details.py` はブラウザーで選択したフォルダーを最後の画像まで識別でき、解除後は詳細と一覧の両方から消えることを実 HTTP で確認する。
+
 WS-123.1 の `settings_import_live_browser_helper.cjs` は実 Chromium でドロップ・画像選択後に別フォルダーをパス指定し、読込完了後の全既存画像の ID と並び、両方のファイルハンドル、同名画像が別 ID で末尾に追加されること、追加画像の取込元と寸法を確認する。WS-098.1 の `test_boundary_catalog_concurrency.py` では境界検出の準備中も一覧消去・フォルダー追加・プロジェクト削除が完了し、追加時は元画像と追加画像の順になることを確認する。
 
 WS-123.1 の `test_http_import_regression.py` は実 HTTP で正常画像と破損画像を含むフォルダーを追加し、既存一覧の末尾に正常画像だけが加わり、破損画像が失敗一覧に出ることを確認する。続いて全件破損のフォルダーを指定しても追加済みの一覧を保持する。
@@ -393,6 +395,8 @@ SD-061.3 の `detection/test_exclusion_memory.py` は24候補での作業メモ�
 キーボードでフォーカスした取消ボタン・削除対象外の要素の試験は、実際にTabを入力してから対象へフォーカスし、マウス操作後のショートカット復帰とは区別して検証します。既存の取消・削除抑止のアサーションも維持します。
 
 WS-011.1・WS-011.2 は、別フォルダー読込で無名作業へ切り替える旧契約を、開いているプロジェクトへの追加に変更しました。`ProjectCatalogCoverageTests.test_adding_other_folder_preserves_project_sources_edits_and_restart` は別ディレクトリの同名画像、候補・手描き・名前変更・確認状態・履歴の独立、再読込の重複防止、空／破損フォルダー失敗時の全状態保持、再起動後の復元を確認します。既存の順序を保持し、新しい画像は末尾に追加します。`LiveProjectHistoryBrowserTests.test_project_keeps_native_paths_picker_and_drop_imports_together` は実HTTP・SQLite・Chromiumでパス入力、フォルダー選択、画像選択、ドロップを同じプロジェクトへ混在させ、既存IDと確認状態を保持することを確認します。OSの選択画面だけを実OPFSハンドルで置き換えます。別ソース同名画像のZIP出力試験も、公開のフォルダー追加経路から検証します。
+
+WS-084.1 の `workspace/test_project_manager_details_e2e.cjs` は Chromium の専用ファイルシステムと IndexedDB で、同じフォルダーの確認に現在も登録のあるプロジェクトだけが表示されることを検証する。最後の登録が外れた別プロジェクトの記録がブラウザーに残っていても確認は出ず、現在のプロジェクトの別名で記録されたフォルダーには既存の登録IDで画像を追加する。
 
 WS-036.4 は `LiveProjectHistoryBrowserTests.test_source_delete_navigation_restores_editor_and_candidate_controls` と `test_list_removal_navigation_restores_editor_and_candidate_controls` で確認します。実HTTP・SQLite・Chromiumで削除応答を保留して処理中の無効化を観測し、絞り込み後の次画像・末尾の前画像へ移動した後のツール、検出候補・手描き3層、一括ボタンの再有効化と実操作を確認します。確認済み画像は移動先から除外し、絞り込み対象がなくなると編集不可へ戻します。終了時に候補欄を一度再生成し、全画面の状態更新ごとの再生成は追加しません。
 

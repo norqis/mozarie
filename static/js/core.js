@@ -1126,7 +1126,7 @@ function applyProjectSnapshot(snapshot) {
   state.workspaceId = snapshot?.workspaceId || null;
   state.historyDurable = snapshot?.historyDurable === true;
   state.projectReadOnly = snapshot?.readOnly === true || state.project?.status === "completed";
-  if (typeof renderProjectCurrent === "function") renderProjectCurrent();
+  if (typeof renderProjectCurrent === "function") renderProjectCurrent(snapshot?.removedImageIds?.length ? snapshot.sources : null);
   updateActionButtons();
 }
 

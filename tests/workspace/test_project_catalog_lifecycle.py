@@ -559,7 +559,135 @@ class ProjectCatalogCoverageTests(unittest.TestCase):
         self.assertEqual(reopened["images"], [], "reopening the project must not rescan and revive its deleted image")
         self.assertTrue(original.is_file())
 
-    def test_clear_project_images_closes_live_project_but_keeps_empty_project_and_sources(self) -> None:
+    def test_last_registered_image_unlinks_only_its_folder_and_allows_reimport(self) -> None:
+        first, second = self.root / "first", self.root / "second"
+        originals = [self.image(first, "same.png"), self.image(second, "same.png"), self.image(second, "hidden.png")]
+        contents = [path.read_bytes() for path in originals]
+        state = self.state()
+        project_id = state.create_project("unlink folders")["id"]
+        first_id = state.set_root(str(first))[0]["id"]
+        state.set_root(str(second))
+        second_ids = {state.images[key].path.name: key for key in state.order if key != first_id}
+        state.set_image_flags(second_ids["hidden.png"], {"hidden": True})
+        state.remove_image_from_catalog(second_ids["same.png"])
+        state.close_project()
+        self.assertEqual([item["id"] for item in state.projects_for_source_root(str(second))], [project_id])
+        state.open_project(project_id)
+        self.assertEqual(state.order, [first_id, second_ids["hidden.png"]])
+        self.assertTrue(state.images[second_ids["hidden.png"]].hidden)
+        before = state.catalog_snapshot()
+        with state.workspace_store._connect() as db:
+            db.execute("""CREATE TRIGGER reject_source_unlink BEFORE DELETE ON project_sources
+                          BEGIN SELECT RAISE(ABORT, 'unlink failed'); END""")
+            try:
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "unlink failed"):
+                    state.remove_image_from_catalog(second_ids["hidden.png"])
+            finally:
+                db.execute("DROP TRIGGER reject_source_unlink")
+        self.assertEqual(state.catalog_snapshot(), before)
+        self.assertTrue(state.workspace_store.has_image(second_ids["hidden.png"]))
+        removed = state.remove_image_from_catalog(second_ids["hidden.png"])
+        self.assertEqual([Path(item["nativePath"]) for item in removed["sources"]], [first])
+        self.assertEqual(Path(removed["root"]), first)
+        self.assertEqual(Path(state.workspace_store.project(project_id)["sourceRoot"]), first)
+        state.close_project()
+        self.assertEqual(state.projects_for_source_root(str(second)), [])
+        self.assertEqual([item["id"] for item in state.projects_for_source_root(str(first))], [project_id])
+        reopened = state.open_project(project_id)
+        self.assertEqual([item["id"] for item in reopened["images"]], [first_id])
+        self.assertEqual([Path(item["nativePath"]) for item in reopened["sources"]], [first])
+        emptied = state.remove_image_from_catalog(first_id)
+        self.assertEqual(emptied["sources"], [])
+        self.assertIsNone(emptied["root"])
+        state.close_project()
+        self.assertEqual(state.projects_for_source_root(str(first)), [])
+        self.assertIsNone(state.workspace_store.project(project_id)["sourceRoot"])
+        empty = state.open_project(project_id)
+        self.assertEqual((empty["images"], empty["sources"], empty["needsSource"]), ([], [], False))
+        self.assertEqual([path.read_bytes() for path in originals], contents)
+        self.assertEqual([item["relativePath"] for item in state.set_root(str(second))], ["hidden.png", "same.png"])
+        self.assertEqual(state.catalog_id, project_id)
+        state.close_project()
+        self.assertEqual([item["id"] for item in state.projects_for_source_root(str(second))], [project_id])
+
+    def test_removing_last_visible_image_keeps_unopened_unnamed_folder_edits(self) -> None:
+        first, second = self.root / "first", self.root / "second"
+        self.image(first, "one.png")
+        self.image(second, "two.png")
+        state = self.state()
+        first_id = state.set_root(str(first))[0]["id"]
+        second_id = state.set_root(str(second))[-1]["id"]
+        state.set_image_flags(second_id, {"reviewed": True})
+        history = state.project_history_status(second_id)
+        workspace_id = state.workspace_id
+        state.shutdown(); self.states.remove(state)
+        reopened = self.state()
+        self.assertEqual([item["id"] for item in reopened.set_root(str(first))], [first_id])
+        reopened.remove_image_from_catalog(first_id)
+        self.assertEqual(reopened.order, [])
+        self.assertEqual(reopened.workspace_store.active_projectless_catalog(), workspace_id)
+        self.assertEqual([Path(item["nativePath"]) for item in reopened.workspace_store.project_sources(workspace_id)], [second])
+        restored = reopened.set_root(str(second))
+        self.assertEqual([(item["id"], item["reviewed"]) for item in restored], [(second_id, True)])
+        self.assertEqual(reopened.project_history_status(second_id), history)
+        reopened.clear_catalog()
+        self.assertIsNone(reopened.workspace_store.active_projectless_catalog())
+        self.assertEqual(reopened.workspace_store.project_sources(workspace_id), [])
+
+    def test_upgrade_unlinks_legacy_empty_folder_without_losing_registered_images(self) -> None:
+        kept, stale = self.root / "kept", self.root / "stale"
+        self.image(kept, "kept.png")
+        original = self.image(stale, "stale.png")
+        state = self.state()
+        project_id = state.create_project("Legacy folders")["id"]
+        kept_id = state.set_root(str(kept))[0]["id"]
+        state.set_image_flags(kept_id, {"hidden": True})
+        stale_id = state.set_root(str(stale))[-1]["id"]
+        with state.workspace_store._connect() as db:
+            db.execute("DROP TRIGGER project_image_delete")
+            db.execute("DELETE FROM images WHERE image_id=?", (stale_id,))
+        self.assertEqual(len(state.workspace_store.project_sources(project_id)), 2)
+        state.shutdown(); self.states.remove(state)
+        upgraded = self.state()
+        self.assertEqual(upgraded.projects_for_source_root(str(stale)), [])
+        self.assertEqual(Path(upgraded.workspace_store.project(project_id)["sourceRoot"]), kept)
+        opened = upgraded.open_project(project_id)
+        self.assertEqual([Path(item["nativePath"]) for item in opened["sources"]], [kept])
+        self.assertEqual([(item["id"], item["hidden"]) for item in opened["images"]], [(kept_id, True)])
+        self.assertTrue(original.is_file())
+
+    def test_source_delete_and_copy_delete_unlink_last_registered_image(self) -> None:
+        state = self.state()
+        output = self.root / "output"
+        output.mkdir()
+        state.update_settings({"saving": {"default_output_directory": str(output)}})
+        for operation in ("source-delete", "copy-delete"):
+            with self.subTest(operation=operation):
+                original = self.image(self.root / operation, "original.png")
+                project_id = state.create_project(operation)["id"]
+                image_id = state.set_root(str(original.parent))[0]["id"]
+                if operation == "source-delete":
+                    token = "00000000-0000-4000-8000-000000000123"
+                    payload = {"imageIds": [image_id], "deleteToken": token}
+                    state.prepare_source_delete(payload)
+                    state.claim_source_delete(token)
+                    state.delete_images_with_sources(payload)
+                else:
+                    content = original.read_bytes()
+                    token = "00000000-0000-4000-8000-000000000124"
+                    options = dict(copy_to_default=True, suffix="", output_format="original", keep_metadata=True)
+                    state.reserve_browser_save(image_id, 0, token, **options)
+                    state.render_browser_save(image_id, 0, 100, None, client_save_token=token, stream_image=False, **options)
+                    result = state.commit_browser_save(image_id, 0, token, "deleted")
+                    self.assertTrue(result["deleted"])
+                    self.assertEqual(Path(result["outputPath"]).read_bytes(), content)
+                self.assertFalse(original.exists())
+                self.assertEqual(state.catalog_snapshot()["sources"], [])
+                self.assertEqual(state.workspace_store.project_sources(project_id), [])
+                state.close_project()
+                self.assertEqual(state.projects_for_source_root(str(original.parent)), [])
+
+    def test_clear_project_images_closes_live_project_and_unlinks_empty_sources(self) -> None:
         source = self.root / "clear-project-images"; original = self.image(source, "original.png")
         state = self.state(); project = state.create_project("clear project images")
         state.set_root(str(source))
@@ -567,6 +695,9 @@ class ProjectCatalogCoverageTests(unittest.TestCase):
         self.assertIsNone(state.catalog_id, "clearing project images closes the live project")
         self.assertEqual(state.list_images(), [])
         self.assertIsNotNone(state.workspace_store.project(project["id"]), "the empty project remains listed")
+        self.assertEqual(state.workspace_store.project_sources(project["id"]), [])
+        self.assertIsNone(state.workspace_store.project(project["id"])["sourceRoot"])
+        self.assertEqual(state.projects_for_source_root(str(source)), [])
         self.assertTrue(original.is_file(), "clearing project data keeps original source files")
 
     def test_same_named_images_from_different_paths_keep_edits_isolated(self) -> None:

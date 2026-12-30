@@ -1438,6 +1438,16 @@ class CatalogMixin:
         """Remove one image's working state without deleting its source file."""
         return self.remove_images_from_catalog([image_id])
 
+    def _refresh_sources_after_removal(self) -> None:
+        # Only durable membership can distinguish an empty source from a disconnected one.
+        self.catalog_sources = self.workspace_store.project_sources(self.workspace_id) if self.workspace_id else []
+        self.source_roots = {
+            source["id"]: self.source_roots[source["id"]]
+            for source in self.catalog_sources if source["id"] in self.source_roots
+        }
+        if self.root not in self.source_roots.values():
+            self.root = next(reversed(self.source_roots.values()), None)
+
     def prepare_source_delete(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Check the catalogue and native file fingerprints before deletion."""
         if not isinstance(payload, dict) or not isinstance(payload.get("imageIds"), list):
@@ -1938,10 +1948,11 @@ class CatalogMixin:
                     if removed_ids:
                         removed_set = set(removed_ids)
                         self.order = [current_id for current_id in self.order if current_id not in removed_set]
-                    if not self.order and self.catalog_id is None and self.workspace_id:
+                        self._refresh_sources_after_removal()
+                    if removed_ids and not self.order and not self.catalog_sources and self.catalog_id is None and self.workspace_id:
                         self.workspace_store.delete_project(self.workspace_id)
                         self.workspace_id = None
-                        self.catalog_sources = []
+                        self.catalog_order_ranks = {}
                         self.catalog_generation += 1
                     for image_id in removed_ids:
                         self._discard_browser_save_tokens_for_image_unchecked(image_id)
@@ -1979,6 +1990,8 @@ class CatalogMixin:
         self.cleanup_browser_save_files()
         for image_id in removed_ids:
             self.invalidate_sam_image(image_id)
+        if source_delete_token is None:
+            return {**snapshot, "removedImageIds": removed_ids}
         return {"images": snapshot["images"], "removedImageIds": removed_ids,
                 "catalogGeneration": snapshot["catalogGeneration"]}
 
