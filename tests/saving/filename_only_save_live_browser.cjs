@@ -41,7 +41,7 @@ const { chromium } = require("playwright");
       await page.locator(".gallery-item").filter({ hasText: "drag-source.jpg" }).click();
     } else await page.locator(".gallery-item").first().click();
     await page.waitForFunction(() => state.currentImage && !state.selectingImage);
-    await page.locator(".gallery-item").first().press("F2");
+    await page.locator(".gallery-item.current").press("F2");
     await page.locator("#renameImageFilename").fill("renamed.jpg");
     await page.locator("#renameImageConfirm").click();
     await page.waitForFunction(() => currentRecord()?.editedFilename === "renamed.jpg");

@@ -71,7 +71,16 @@ const { waitForAppStartup } = require("../helpers/app_startup.cjs");
       assert.match(conflict.files, /01\.png/); assert.match(conflict.files, /02\.png/);
       assert.equal(mutations, 0); return;
     }
+    if (browserSources) {
+      // Parallel drops append in arrival order. Start each rotation from the same filenames.
+      await page.locator("#gallerySortButton").click();
+      const sorted = page.waitForResponse("**/api/catalog/reorder");
+      await page.locator("#gallerySortName").click();
+      assert.equal((await sorted).ok(), true);
+      await page.waitForFunction(() => !state.catalogMutation);
+    }
     const original = await page.evaluate(() => state.images.map((image) => ({ id: image.id, name: image.relativePath })));
+    assert.deepEqual(original.map(image => image.name), ["01.png", "02.png", ["create-gap", "chain"].includes(failure) ? "05.png" : "03.png"]);
     await page.locator("#overviewButton").click();
     await page.locator("#reorderImagesButton").click();
     await page.locator(".overview-item").first().click();
@@ -80,6 +89,7 @@ const { waitForAppStartup } = require("../helpers/app_startup.cjs");
     await page.waitForFunction(() => !state.reorder);
     await page.locator("#closeOverviewButton").click();
     const order = [...original.slice(1), original[0]];
+    assert.deepEqual(await page.evaluate(() => state.images.map(image => image.id)), order.map(image => image.id));
     if (["write", "restore-gap"].includes(failure)) {
       await page.evaluate(async () => {
         const handle = await (await navigator.storage.getDirectory()).getFileHandle("02.png");

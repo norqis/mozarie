@@ -76,7 +76,8 @@ class CandidatePublicationTests(unittest.TestCase):
         source.mkdir()
         with Image.new("RGB", (24, 18), "white") as image:
             image.save(source / "tiles.png")
-        image_id = self.state.set_root(str(source))[0]["id"]
+        images = self.state.set_root(str(source))
+        image_id = next(item["id"] for item in images if item["relativePath"] == "tiles.png")
         self.state.settings["models"].update({"ntd11_enabled": True, "ntd11": self.state.settings["models"]["target_segmentation"]})
 
         class EmptyTarget:
@@ -104,6 +105,7 @@ class CandidatePublicationTests(unittest.TestCase):
             self.state.worker_thread.join(30)
             self.assertFalse(self.state.worker_thread.is_alive())
         self.assertEqual(self.state.job.state, "complete", self.state.job.error)
+        self.assertEqual(self.state.candidates[self.image_id], [])
         candidates = self.state.candidates[image_id]
         self.assertEqual([candidate.confidence for candidate in candidates], [.95, .9])
         for candidate, (x, y) in zip(candidates, ((10, 8), (1, 1))):
