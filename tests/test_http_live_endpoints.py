@@ -1435,6 +1435,11 @@ class LiveHttpEndpointTests(unittest.TestCase):
                 "saveToken": headers["X-Mozarie-Save-Token"],
                 "sourceAction": "overwrite",
             }, authorized=True)
+            # The HTTP client can finish reading before the handler logs completion.
+            for _ in range(50):
+                if any("操作完了: ブラウザー保存状態確認" in line for line in status_log.output):
+                    break
+                time.sleep(.01)
         self.assertEqual(status_code, 200, status_body.decode("utf-8"))
         self.assertTrue(any("操作開始: ブラウザー保存状態確認" in line for line in status_log.output))
         self.assertTrue(any("操作完了: ブラウザー保存状態確認" in line and "所要=" in line for line in status_log.output))
